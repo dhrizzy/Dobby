@@ -66,7 +66,32 @@ def bit_header(part, design="dobby"):
             + b"e\x00\x00\x00\x00")
 
 
+def xray_rows(part):
+    """7-series frame map from a Project X-Ray part.json: rows in configuration order, FAR =
+    [25:23] block type, [22] bottom half, [21:17] row, [16:7] column, [6:0] minor."""
+    blocks = {"CLB_IO_CLK": 0, "BLOCK_RAM": 1, "CFG_CLB": 2}
+    rows = []
+    for name, bt in sorted(blocks.items(), key=lambda kv: kv[1]):
+        for half, hv in (("top", 0), ("bottom", 1)):
+            for r, row in sorted(part["global_clock_regions"][half]["rows"].items(), key=lambda kv: int(kv[0])):
+                cols = row["configuration_buses"].get(name, {}).get("configuration_columns", {})
+                if cols:
+                    cm = [cols[str(c)]["frame_count"] for c in range(len(cols))]
+                    rows.append({"base": (bt << 23) | (hv << 22) | (int(r) << 17), "column_minors": cm})
+    return rows
+
+
 class Device:
+    @classmethod
+    def from_xray(cls, part_json, part, template="xc7a35t"):
+        """Any 7-series part from X-Ray data; command sequence/preamble come from Dobby's learned template."""
+        p = json.loads(Path(part_json).read_text())
+        db = json.loads((DB_DIR / f"{template}.json").read_text())
+        db.pop("cle", None)
+        db.update(device=part, part=part, idcode=hex(p["idcode"]), rows=xray_rows(p))
+        db["sequence"] = [["w", "IDCODE", db["idcode"]] if op[:2] == ["w", "IDCODE"] else op for op in db["sequence"]]
+        return cls(part, db)
+
     def __init__(self, name, db=None):
         self.db = db or json.loads((DB_DIR / f"{name}.json").read_text())
         self.name = name

@@ -25,6 +25,42 @@ def _value(text, width):
     return int(digits, {"b": 2, "h": 16, "d": 10, "o": 8}[m.group(2)])
 
 
+def _yaml_map(path):
+    """Read prjxray-db mapping/*.yaml (two-level `name:` / `  key: value` maps) without a YAML dependency."""
+    out, cur = {}, None
+    for line in Path(path).read_text().splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if not line.startswith(" "):
+            cur = out.setdefault(line.split(":")[0].strip().strip('"'), {})
+        elif cur is not None and ":" in line:
+            k, v = line.split(":", 1)
+            cur[k.strip()] = v.strip().strip("'\"")
+    return out
+
+
+def find_part(xray_root, part):
+    """Locate a vendor part name (e.g. xc7a35ticsg324-1L) in prjxray-db: family dir, device, fabric, part.json."""
+    p = part.lower()
+    m = re.match(r"(xc7[aksvz]\d+t?)i?([a-z]+\d+)-?(\w*)$", p)
+    if not m:
+        raise KeyError(f"{part}: not a 7-series part name")
+    dev, pkg, speed = m.groups()
+    for fam in sorted(Path(xray_root).iterdir()):
+        parts_yaml = fam / "mapping" / "parts.yaml"
+        if not parts_yaml.exists():
+            continue
+        parts = _yaml_map(parts_yaml)
+        names = [f"{dev}{pkg}-{speed}", f"{dev}{pkg}-{speed.rstrip('l')}"] + \
+                sorted(n for n, v in parts.items() if v.get("device") == dev and v.get("package") == pkg)
+        hit = next((n for n in names if n in parts and (fam / n / "part.json").exists()), None)
+        if hit:
+            fabric = _yaml_map(fam / "mapping" / "devices.yaml")[parts[hit]["device"]]["fabric"]
+            return {"family_dir": fam, "device": parts[hit]["device"], "fabric": fabric,
+                    "part_json": fam / hit / "part.json"}
+    raise KeyError(f"{part}: not in the Project X-Ray database")
+
+
 class XrayDB:
     def __init__(self, family_dir, fabric, words=101):
         self.root = Path(family_dir)

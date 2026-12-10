@@ -25,7 +25,10 @@ def test_every_family_plans_synthesis(tmp_path, fam):
     script = (p.build / "synth.ys").read_text()
     assert "stat -json" in script and "write_json" in script
     kind = devices.flow_kind(fam)
-    if kind == "open":
+    if kind == "open" and devices.family(fam)["pnr"] == "xilinx" and not flow.tools.data_dir("prjxray-db"):
+        with pytest.raises(flow.FlowError, match="X-Ray"):  # 7-series needs the X-Ray database installed
+            flow.plan(p, "pnr")
+    elif kind == "open":
         assert flow.plan(p, "pnr")[0][0].startswith("nextpnr")
         assert flow.plan(p, "bitstream")
     else:
@@ -78,3 +81,18 @@ def test_board_presets(tmp_path):
         assert p.constraints and p.abs(p.constraints[0]).read_text() == b["cons"][1]
     z = project.Project.load(tmp_path / "zcu102" / "zcu102.dobby")
     assert "IBUFDS" in z.abs("rtl/top.v").read_text() and z.freq_mhz == 125.0
+
+
+def test_xray_part_lookup(tmp_path):
+    from dobby.bitstream import xc7
+    fam = tmp_path / "artix7"
+    (fam / "mapping").mkdir(parents=True)
+    (fam / "mapping" / "parts.yaml").write_text("xc7a35tcsg324-1:\n  device: xc7a35t\n  package: csg324\n"
+                                                "  speedgrade: '1'\n")
+    (fam / "mapping" / "devices.yaml").write_text('# device to fabric\n"xc7a35t":\n  fabric: "xc7a50t"\n')
+    (fam / "xc7a35tcsg324-1").mkdir()
+    (fam / "xc7a35tcsg324-1" / "part.json").write_text("{}")
+    hit = xc7.find_part(tmp_path, "xc7a35ticsg324-1L")  # industrial grade + low-power speed name
+    assert (hit["device"], hit["fabric"]) == ("xc7a35t", "xc7a50t")
+    with pytest.raises(KeyError):
+        xc7.find_part(tmp_path, "xc7k325tffg900-2")

@@ -215,12 +215,32 @@ def _pnr_plan(proj):
         return [["nextpnr-himbaechel", "--device", proj.part,
                  "--vopt", f"family={devices.gowin_family(proj.part)}", *common, "--write", f"build/{top}_pnr.json",
                  *(["--vopt", f"cst={c[0]}"] if c else [])]]
+    if pnr == "xilinx":  # 7-series: nextpnr-xilinx + Project X-Ray database
+        xp = _xray_part(proj)
+        chipdb = tools.data_dir("chipdb")
+        if not chipdb or not (chipdb / f"{xp['device']}.bin").exists():
+            raise FlowError(f"no nextpnr-xilinx chip database for {xp['device']} (expected chipdb/{xp['device']}.bin; "
+                            f"generate it with nextpnr-xilinx's bbaexport.py + bbasm)")
+        c = _cons(proj, ".xdc")
+        return [["nextpnr-xilinx", "--chipdb", str(chipdb / f"{xp['device']}.bin"), *common,
+                 "--fasm", f"build/{top}.fasm", *(["--xdc", c[0]] if c else [])]]
     raise FlowError(f"unsupported pnr backend {pnr}")
+
+
+def _xray_part(proj):
+    from ..bitstream import xc7
+    root = tools.data_dir("prjxray-db")
+    if not root:
+        raise FlowError("Project X-Ray database not found (install prjxray-db into ~/.dobby/prjxray-db)")
+    try:
+        return xc7.find_part(root, proj.part)
+    except KeyError as e:
+        raise FlowError(str(e)) from None
 
 
 def bitstream_path(proj):
     pnr, top = devices.family(proj.family).get("pnr"), proj.top
-    ext = {"ice40": "bin", "ecp5": "bit", "nexus": "bit", "gowin": "fs"}.get(pnr)
+    ext = {"ice40": "bin", "ecp5": "bit", "nexus": "bit", "gowin": "fs", "xilinx": "bit"}.get(pnr)
     if proj.kind == "vendor":
         tool = devices.family(proj.family).get("vendor_tool")
         ext = {"vivado": "bit", "quartus": "sof", "gowin": "fs"}.get(tool, "bit")
@@ -239,6 +259,18 @@ def _bit_plan(proj):
         return [["ecppack", "--compress", f"build/{top}.config", out]]
     if pnr == "nexus":
         return [["prjoxide", "pack", f"build/{top}.fasm", out]]
+    if pnr == "xilinx":
+        def pack(log):  # Dobby's own FASM -> frames -> bitstream (frame map, ECC, CRC all Dobby's)
+            from ..bitstream import xc7
+            from ..bitstream.frames import Device
+            xp = _xray_part(proj)
+            frames, unknown = xc7.XrayDB(xp["family_dir"], xp["fabric"]).fasm_to_frames(
+                (proj.dir / f"build/{top}.fasm").read_text())
+            if unknown:
+                raise FlowError(f"{len(unknown)} FASM features not in the X-Ray database, e.g. {unknown[:3]}")
+            Device.from_xray(xp["part_json"], proj.part).new_bitstream(frames).save(proj.dir / out)
+            log(f"Dobby wrote {out} ({len(frames)} configured frames)")
+        return [pack]
     return [["gowin_pack", "-d", devices.gowin_family(proj.part), "-o", out, f"build/{top}_pnr.json"]]
 
 

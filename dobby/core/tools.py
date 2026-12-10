@@ -10,7 +10,7 @@ from pathlib import Path
 CONFIG = Path(os.environ.get("DOBBY_CONFIG", Path.home() / ".dobby" / "config.json"))
 
 OPEN_TOOLS = ["yosys", "iverilog", "vvp", "verilator_bin", "ghdl", "nextpnr-ice40", "nextpnr-ecp5",
-              "nextpnr-nexus", "nextpnr-himbaechel", "icepack", "ecppack", "prjoxide", "gowin_pack",
+              "nextpnr-nexus", "nextpnr-himbaechel", "nextpnr-xilinx", "icepack", "ecppack", "prjoxide", "gowin_pack",
               "openFPGALoader", "sta", "openroad", "gtkwave"]
 VENDOR_TOOLS = {"vivado": "AMD Vivado", "quartus_sh": "Intel Quartus", "radiantc": "Lattice Radiant",
                 "gw_sh": "Gowin EDA", "libero": "Microchip Libero"}
@@ -81,9 +81,22 @@ def find(name):
     return shutil.which(name, path=env()["PATH"])
 
 
+def data_dir(name):
+    """Tool data directory (e.g. "prjxray-db", "chipdb"): configured data_dirs, ~/.dobby, the openXC7 layout,
+    or next to the nextpnr-xilinx source tree."""
+    cands = [Path(d).expanduser() / name for d in load_config().get("data_dirs", [])]
+    cands += [Path.home() / ".dobby" / name, Path("/opt/openxc7") / name]
+    npx = find("nextpnr-xilinx")
+    if npx:
+        cands += [p / name for p in Path(npx).resolve().parents[:3]]
+    return next((p for p in cands if p.is_dir()), None)
+
+
 def report():
     """[(tool, path or None)] for the toolchain check dialog / `dobby tools`."""
-    return [(t, find(t)) for t in OPEN_TOOLS] + [(f"{t} ({label})", find(t)) for t, label in VENDOR_TOOLS.items()]
+    return ([(t, find(t)) for t in OPEN_TOOLS] + [(f"{d} (data)", str(data_dir(d) or "") or None)
+                                                   for d in ("prjxray-db", "chipdb")]
+            + [(f"{t} ({label})", find(t)) for t, label in VENDOR_TOOLS.items()])
 
 
 SUITE_API = "https://api.github.com/repos/YosysHQ/oss-cad-suite-build/releases/latest"
