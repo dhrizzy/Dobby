@@ -19,7 +19,7 @@ jobs:
             asset: windows-x64.zip
           - os: ubuntu-22.04
             asset: linux-x64.tar.gz
-          - os: macos-latest
+          - os: macos-14  # pinned: macos-latest jobs were repeatedly not acquired (runner capacity)
             asset: macos-arm64.zip
     runs-on: ${{ matrix.os }}
     env:
