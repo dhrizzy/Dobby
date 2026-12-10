@@ -30,7 +30,7 @@ class XrayDB:
         self.root = Path(family_dir)
         self.tiles = json.loads((self.root / fabric / "tilegrid.json").read_text())
         self.words = words
-        self._seg = {}
+        self._seg, self._pp = {}, {}
 
     def segbits(self, tile_type, block):
         """{feature: [(frame offset, bit offset, value)]} for one tile type and bit block."""
@@ -91,8 +91,15 @@ class XrayDB:
                     unknown.append(f"{tile}.{name}")
         return frames, unknown
 
+    def ppips(self, tile_type):
+        """Pseudo-PIPs: connections that exist without configuration bits (FASM may still list them)."""
+        if tile_type not in self._pp:
+            p = self.root / f"ppips_{tile_type.lower()}.db"
+            self._pp[tile_type] = {l.split()[0] for l in p.read_text().splitlines() if l.strip()} if p.exists() else set()
+        return self._pp[tile_type]
+
     def _apply(self, frames, tile, feature):
-        hit = False
+        hit = f"{self.tiles[tile]['type']}.{feature}" in self.ppips(self.tiles[tile]["type"])
         for block, base, offset, ttype, start in self._blocks(tile):
             bits = self.segbits(ttype, block).get(f"{ttype}.{feature}")
             if bits is None and "[" in feature:  # db stores single-digit indices zero-padded: INIT[00]
