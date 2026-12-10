@@ -117,3 +117,27 @@ def test_cle_ff_model():
                 ff_pos.add(cle.ff_bit(dev.db, site, bel)[:3])
         assert len(ff_pos) == 16 and not ff_pos & lut_pos  # 16 distinct bits, none shared with LUT contents
         assert all(cle.get_ff_init(dev, fr, site, b) == v for b, v in vals.items())
+
+
+def test_xray_fasm_roundtrip(tmp_path):
+    """FASM <-> frames with a tiny synthetic X-Ray style database (real db layout, fake contents)."""
+    import json
+    from dobby.bitstream.xc7 import XrayDB
+    (tmp_path / "fab").mkdir()
+    (tmp_path / "fab" / "tilegrid.json").write_text(json.dumps({
+        "CLBLL_L_X2Y0": {"type": "CLBLL_L", "bits": {"CLB_IO_CLK": {"baseaddr": "0x00400100", "frames": 36,
+                                                                   "offset": 4, "words": 2}}}}))
+    lines = [f"CLBLL_L.SLICEL_X0.ALUT.INIT[{i:02d}] {i % 36}_{i}" for i in range(64)]
+    lines += ["CLBLL_L.SLICEL_X0.AFF.ZINI 31_06", "CLBLL_L.SLICEL_X0.MODE.A 01_00 !01_01"]
+    (tmp_path / "segbits_clbll_l.db").write_text("\n".join(lines) + "\n")
+    db = XrayDB(tmp_path, "fab")
+    fasm = "CLBLL_L_X2Y0.SLICEL_X0.ALUT.INIT[63:0] = 64'h8000000000000005\nCLBLL_L_X2Y0.SLICEL_X0.AFF.ZINI\n" \
+           "CLBLL_L_X2Y0.SLICEL_X0.MODE.A\nNOSUCH_X0Y0.FOO\n"
+    fr, unknown = db.fasm_to_frames(fasm)
+    assert unknown == ["NOSUCH_X0Y0.FOO"]
+    assert fr[0x00400100 + 31][4] >> 6 & 1  # ZINI: frame 31, word offset 4, bit 6
+    assert fr[0x00400100 + 27][5] >> 31 & 1  # INIT[63] -> frame 63 % 36, bit 63 -> word 4 + 1, bit 31
+    got = set(db.frames_to_fasm(fr))
+    assert {"CLBLL_L_X2Y0.SLICEL_X0.ALUT.INIT[00]", "CLBLL_L_X2Y0.SLICEL_X0.ALUT.INIT[02]",
+            "CLBLL_L_X2Y0.SLICEL_X0.ALUT.INIT[63]", "CLBLL_L_X2Y0.SLICEL_X0.AFF.ZINI",
+            "CLBLL_L_X2Y0.SLICEL_X0.MODE.A"} == got

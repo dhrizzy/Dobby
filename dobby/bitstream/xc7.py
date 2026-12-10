@@ -1,0 +1,130 @@
+"""7-series FASM <-> configuration frames using the open Project X-Ray database (ISC licensed).
+
+Replaces X-Ray's fasm2frames/xc7frames2bit/bit2fasm steps with Dobby's own code; frames are turned
+into a bitstream by dobby.bitstream.frames.Device (own frame map, ECC and CRC).
+
+    db = XrayDB("<prjxray-db>/artix7", "xc7a50t")
+    frames = db.fasm_to_frames(open("top.fasm").read())
+    Device("xc7a35t").new_bitstream(frames).save("top.bit")
+"""
+import json
+import re
+from pathlib import Path
+
+_FEAT = re.compile(r"^\s*([A-Za-z0-9_]+)\.([^\s\[=]+)(?:\[(\d+)(?::(\d+))?\])?\s*(?:=\s*(\S+))?\s*$")
+
+
+def _value(text, width):
+    """FASM value: 4'b1010, 64'hDEAD..., 12'd5, or plain decimal."""
+    if text is None:
+        return (1 << width) - 1 if width else 1
+    m = re.match(r"(\d+)?'([bhdo])([0-9a-fA-F_xX]+)$", text)
+    if not m:
+        return int(text, 0)
+    digits = m.group(3).replace("_", "")
+    return int(digits, {"b": 2, "h": 16, "d": 10, "o": 8}[m.group(2)])
+
+
+class XrayDB:
+    def __init__(self, family_dir, fabric, words=101):
+        self.root = Path(family_dir)
+        self.tiles = json.loads((self.root / fabric / "tilegrid.json").read_text())
+        self.words = words
+        self._seg = {}
+
+    def segbits(self, tile_type, block):
+        """{feature: [(frame offset, bit offset, value)]} for one tile type and bit block."""
+        key = (tile_type, block)
+        if key not in self._seg:
+            name = tile_type.lower() + ("" if block == "CLB_IO_CLK" else "." + block.lower())
+            feats = {}
+            for fname in (f"segbits_{name}.db", f"segbits_{name}.origin_info.db"):
+                p = self.root / fname
+                if not p.exists():
+                    continue
+                for line in p.read_text().splitlines():
+                    parts = line.split()
+                    if len(parts) < 2 or parts[0] in feats:
+                        continue
+                    bits = []
+                    for b in parts[1:]:
+                        if not re.match(r"!?\d+_\d+$", b):
+                            continue  # origin_info annotations
+                        val = 0 if b.startswith("!") else 1
+                        fr, bit = b.lstrip("!").split("_")
+                        bits.append((int(fr), int(bit), val))
+                    feats[parts[0]] = bits
+                break
+            self._seg[key] = feats
+        return self._seg[key]
+
+    def _blocks(self, tile):
+        info = self.tiles[tile]
+        for block, b in info.get("bits", {}).items():
+            alias = b.get("alias")
+            yield (block, int(b["baseaddr"], 16), b["offset"], alias["type"] if alias else info["type"],
+                   alias["start_offset"] if alias else 0)
+
+    def fasm_to_frames(self, fasm, frames=None):
+        """Apply FASM features to `frames` ({FAR: [words]}); returns (frames, unknown features)."""
+        frames = {} if frames is None else frames
+        unknown = []
+        for line in fasm.splitlines():
+            line = line.split("#", 1)[0].strip()
+            if not line:
+                continue
+            m = _FEAT.match(line)
+            if not m or m.group(1) not in self.tiles:
+                unknown.append(line)
+                continue
+            tile, feat, hi, lo, val = m.groups()
+            if hi is None:
+                names = [(feat, 1)]
+            else:
+                hi, lo = int(hi), int(lo if lo is not None else hi)
+                v = _value(val, hi - lo + 1)
+                names = [(f"{feat}[{i}]", v >> (i - lo) & 1) for i in range(lo, hi + 1)]
+            for name, on in names:
+                if not on:
+                    continue
+                if not self._apply(frames, tile, name):
+                    unknown.append(f"{tile}.{name}")
+        return frames, unknown
+
+    def _apply(self, frames, tile, feature):
+        hit = False
+        for block, base, offset, ttype, start in self._blocks(tile):
+            bits = self.segbits(ttype, block).get(f"{ttype}.{feature}")
+            if bits is None and "[" in feature:  # db stores single-digit indices zero-padded: INIT[00]
+                f2 = re.sub(r"\[(\d+)\]", lambda m: f"[{int(m.group(1)):02d}]", feature)
+                bits = self.segbits(ttype, block).get(f"{ttype}.{f2}")
+            if bits is None:
+                continue
+            hit = True
+            for fr, bit, val in bits:
+                a = base + fr
+                f = frames.setdefault(a, [0] * self.words)
+                w, b = offset + (bit + start) // 32, (bit + start) % 32
+                f[w] = (f[w] | (1 << b)) if val else (f[w] & ~(1 << b))
+        return hit
+
+    def frames_to_fasm(self, frames, tile_filter=None):
+        """Decode set features of every tile (or those matching tile_filter) from frames."""
+        out = []
+        for tile, info in self.tiles.items():
+            if tile_filter and not re.search(tile_filter, tile):
+                continue
+            for block, base, offset, ttype, start in self._blocks(tile):
+                for feat, bits in self.segbits(ttype, block).items():
+                    if not bits or not any(v for _, _, v in bits):
+                        continue
+                    ok = True
+                    for fr, bit, val in bits:
+                        f = frames.get(base + fr)
+                        w, b = offset + (bit + start) // 32, (bit + start) % 32
+                        if (((f[w] >> b) & 1) if f else 0) != val:
+                            ok = False
+                            break
+                    if ok:
+                        out.append(tile + feat[len(ttype):])
+        return out

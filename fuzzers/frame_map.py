@@ -64,13 +64,21 @@ def learn(device, part, normal, pfcrc):
             inv = {v: k for k, v in CMD.items()}
             sequence.append(["w", name, inv.get(p.words[0], hex(p.words[0])) if name == "CMD" else hex(p.words[0])])
     ecc = {"7series": "xc7", "ultrascaleplus": "usplus"}.get(family)
-    db = {"device": device, "part": part, "family": family, "idcode": hex(nb.idcode()), "frame_words": words,
-          "far": {"col_shift": col_shift}, "layout": {"repeat_first": int(extra >= 1), "pad": int(extra - (extra >= 1))},
-          "ecc": ecc, "preamble": nb.preamble.hex(), "rows": rows, "sequence": sequence,
-          "source": "Learned by Dobby's frame_map fuzzer; contains bit-layout facts only."}
+    if extra != 2:
+        sys.exit(f"expected 2 pad frames per row, stream has {extra}")
+    path = DB_DIR / f"{device}.json"
+    db = json.loads(path.read_text()) if path.exists() else {}  # keep other sections (e.g. "cle")
+    db.update({"device": device, "part": part, "family": family, "idcode": hex(nb.idcode()), "frame_words": words,
+               "far": {"col_shift": col_shift}, "layout": {"repeat_first": 0, "pad": 2},  # UG470/UG570 row layout
+               "ecc": ecc, "preamble": nb.preamble.hex(), "rows": rows, "sequence": sequence,
+               "source": "Learned by Dobby's frame_map fuzzer; contains bit-layout facts only."})
     dev = Device(device, db)
     frames = dev.read_frames(nb)
-    bad = sum(frames.get(a) != w for a, w in seq)
+    # Frame data passes through a one-frame pipeline: in a per-frame-CRC stream the data written after
+    # FAR=a configures the frame that follows a. (Pairing it with a itself shifts every address by one.)
+    order = dev.addresses()
+    nxt = dict(zip(order, order[1:]))
+    bad = sum(frames.get(nxt[a]) != w for a, w in seq if a in nxt)
     if bad:
         sys.exit(f"{bad} frames disagree with the per-frame-CRC file")
     if ecc:
@@ -83,7 +91,7 @@ def learn(device, part, normal, pfcrc):
     ref = nb.to_bytes()
     if mine[len(mine) - (len(ref) - len(nb.header)):] != ref[len(nb.header):]:
         sys.exit("regenerated configuration payload differs from the reference")
-    (DB_DIR / f"{device}.json").write_text(json.dumps(db, indent=1))
+    path.write_text(json.dumps(db, indent=1))
     print(f"{device}: {family}, {len(rows)} rows, {total} frames, layout {db['layout']} -> regenerated exactly")
 
 

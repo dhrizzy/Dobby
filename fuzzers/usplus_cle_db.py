@@ -6,7 +6,6 @@ Learns, and stores in dobby/bitstream/db/DEVICE.json under "cle":
   slice_x:  SLICE X coordinate -> [grid column, tile type]
   far_col:  grid column -> configuration (FAR) column of the CLE
   luts:     tile type -> LUT letter -> 64 x [dcol, minor, bit offset from tile base, polarity]
-            (dcol -1 with minor -1 means "last minor of the preceding column")
   geometry: rows per clock region, tile base rule
 Every fuzzed LUT bit must be reproduced by the generalized model, or nothing is written.
 """
@@ -61,8 +60,6 @@ def main(device, *works):
         for a, wd, bit, pol in locs:
             dcol = ((a >> 8) & 0x3FF) - fc
             minor = a & 0xFF
-            if dcol == -1:
-                minor -= cm[fc - 1]  # store as negative: counted back from the end of the previous column
             pat.append([dcol, minor, wd * 32 + bit - base, pol])
         luts.setdefault(tt, {}).setdefault(bel, pat)
     model["ffs"] = ffs = {}
@@ -73,8 +70,6 @@ def main(device, *works):
         fc, base = cle.anchor(model, cm, x, y)
         a, wd, bit, pol = loc
         dcol, minor = ((a >> 8) & 0x3FF) - fc, a & 0xFF
-        if dcol == -1:
-            minor -= cm[fc - 1]
         ffs.setdefault(slice_x[x][1], {}).setdefault(bel, [dcol, minor, wd * 32 + bit - base, pol])
     db["cle"] = model
     # every learned bit must be predicted exactly by the generalized model

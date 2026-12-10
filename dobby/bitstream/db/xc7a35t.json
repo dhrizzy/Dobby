@@ -8,8 +8,8 @@
   "col_shift": 7
  },
  "layout": {
-  "repeat_first": 1,
-  "pad": 1
+  "repeat_first": 0,
+  "pad": 2
  },
  "ecc": "xc7",
  "preamble": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff000000bb11220044ffffffffffffffffaa995566",

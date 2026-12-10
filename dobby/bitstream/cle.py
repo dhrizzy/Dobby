@@ -27,8 +27,6 @@ def lut_bits(db, site, bel):
     out = []
     for dcol, minor, rel, pol in model["luts"][tt][bel.upper()]:
         col = fc + dcol
-        if minor < 0:
-            minor += cm[col]
         pos = base + rel
         out.append((row_base | (col << 8) | minor, pos // 32, pos % 32, pol))
     return out
@@ -41,8 +39,6 @@ def _place(db, site, rel):
     row_base = next(r["base"] for r in db["rows"] if r["base"] >> 24 == 0 and (r["base"] >> 18) & 0x3F == y // 60)
     dcol, minor, off, pol = rel
     col = fc + dcol
-    if minor < 0:
-        minor += cm[col]
     return row_base | (col << 8) | minor, (base + off) // 32, (base + off) % 32, pol
 
 
