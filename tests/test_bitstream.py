@@ -38,7 +38,12 @@ def test_generate_from_scratch_roundtrip():
     raw = bs.to_bytes()
     back = Bitstream.parse(raw)
     assert all(e == g for e, g in back.check_crc())
-    assert {a: f for a, f in dev.read_frames(back).items() if any(f)} == fr
+    got = {a: f for a, f in dev.read_frames(back).items() if any(f)}
+    assert got.keys() == fr.keys()
+    for a, f in fr.items():  # data identical; word 45 + word 46[15:0] carry the recomputed ECC
+        g = got[a]
+        assert g[:45] == f[:45] and g[47:] == f[47:] and g[46] >> 16 == f[46] >> 16
+        assert (g[45] | (g[46] & 0xFFFF) << 32) == frames.usplus_ecc(g)
     h = header_fields(back.header)
     assert h["a"].startswith("dobby") and h["b"] == "xczu9eg-ffvb1156-2-e"
     assert int.from_bytes(back.header[-4:], "big") == len(raw) - len(back.header)
@@ -71,3 +76,24 @@ def test_xc7_frame_model_and_ecc():
         g = back[a]
         assert g[:50] == f[:50] and g[51:] == f[51:]  # word 50's low 13 bits carry the ECC
         assert g[50] & 0x1FFF == xc7_ecc(g)
+
+
+def test_cle_lut_model():
+    from dobby.bitstream import cle
+    dev = frames.Device("xczu9eg")
+    rng = random.Random(5)
+    xs = sorted(map(int, dev.db["cle"]["slice_x"]))
+    for _ in range(25):
+        site = f"SLICE_X{rng.choice(xs)}Y{rng.randrange(420)}"
+        fr = {}
+        inits = {bel: rng.getrandbits(64) for bel in "ABCDEFGH"}
+        positions = set()
+        for bel, v in inits.items():
+            bits = cle.lut_bits(dev.db, site, bel)
+            assert len(bits) == 64
+            positions |= {(a, w, b) for a, w, b, _ in bits}
+            for a, w, b, _ in bits:
+                assert 0 <= w < 93 and w not in (45,) and not (w == 46 and b < 16)  # never the ECC field
+            cle.set_lut(dev, fr, site, bel, v)
+        assert len(positions) == 512  # 8 LUTs x 64 bits, all distinct
+        assert all(cle.get_lut(dev, fr, site, bel) == v for bel, v in inits.items())

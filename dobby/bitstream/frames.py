@@ -31,6 +31,29 @@ def xc7_ecc(frame):
     return (ecc & 0xFFF) | ((bin(ecc & 0x1FFF).count("1") & 1) << 12)
 
 
+def usplus_ecc(frame):
+    """UltraScale+ per-frame ECC (word 45 + word 46[15:0]), learned by fuzzing: four interleaved 12-bit
+    SECDED codes, one per bit lane (bit % 4). A data bit at (word, bit) contributes
+    code = ((word*32+bit) >> 2) + 0x518 with bit 11 set when that value has even weight."""
+    lanes = [0, 0, 0, 0]
+    for w, x in enumerate(frame):
+        if w == 45:
+            continue
+        if w == 46:
+            x &= 0xFFFF0000
+        while x:
+            b = (x & -x).bit_length() - 1
+            x &= x - 1
+            lo = ((w * 32 + b) >> 2) + 0x518
+            lanes[b & 3] ^= lo | ((bin(lo).count("1") & 1 ^ 1) << 11)
+    e = 0
+    for lane, v in enumerate(lanes):
+        for n in range(12):
+            if v >> n & 1:
+                e |= 1 << (4 * n + lane)
+    return e
+
+
 def bit_header(part, design="dobby"):
     """.bit header written by Dobby. Carries no user, host, licence or tool-install information."""
     def field(key, text):
@@ -90,9 +113,14 @@ class Device:
         return out
 
     def _final(self, f):
-        if self.db.get("ecc") == "xc7" and any(f):
+        ecc = self.db.get("ecc")
+        if ecc and any(f):
             f = list(f)
-            f[50] = (f[50] & 0xFFFFE000) | xc7_ecc(f)
+            if ecc == "xc7":
+                f[50] = (f[50] & 0xFFFFE000) | xc7_ecc(f)
+            elif ecc == "usplus":
+                e = usplus_ecc(f)
+                f[45], f[46] = e & 0xFFFFFFFF, (f[46] & 0xFFFF0000) | (e >> 32)
         return f
 
     def new_bitstream(self, frames, design="dobby"):

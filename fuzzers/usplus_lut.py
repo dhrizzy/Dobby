@@ -22,6 +22,7 @@ from dobby.bitstream.frames import Device  # noqa: E402
 from dobby.bitstream.xilinx import Bitstream  # noqa: E402
 
 LUTS = "ABCDEFGH"
+ECC_FIELD = {45: 0, 46: 0xFFFF0000}  # data mask for the UltraScale+ per-frame ECC words
 PINS = ",".join(f"I{i}:A{i + 1}" for i in range(6))
 
 
@@ -85,7 +86,7 @@ def write_bitstreams(exe, names, work, k_bits, extra_random=1):
     n = len(names)
     designs = {"zero": [0] * n}
     for k in range(k_bits):
-        designs[f"k{k}"] = [sum(((j * 64 + b) >> k & 1) << b for b in range(64)) for j in range(n)]
+        designs[f"k{k}"] = [sum(((j * 64 + b + 1) >> k & 1) << b for b in range(64)) for j in range(n)]  # +1: no all-zero code
     for r in range(extra_random):
         designs[f"rand{r}"] = [random.getrandbits(64) for _ in range(n)]
     lines = ["open_checkpoint routed.dcp",
@@ -113,14 +114,15 @@ def decode(dev, work, names, designs, k_bits):
             diff = 0
             for f in ks:
                 diff |= f[a][wd] ^ fb[wd]
+            diff &= ECC_FIELD.get(wd, 0xFFFFFFFF)  # ECC bits follow the data; they are not features
             if not diff:
                 continue
             for bit in range(32):
                 if not diff >> bit & 1:
                     continue
                 pol = fb[wd] >> bit & 1
-                idx = sum(((f[a][wd] >> bit & 1) ^ pol) << k for k, f in enumerate(ks))
-                if idx < n_items:
+                idx = sum(((f[a][wd] >> bit & 1) ^ pol) << k for k, f in enumerate(ks)) - 1
+                if 0 <= idx < n_items:
                     if idx in found:
                         found[idx] = None  # ambiguous: two config bits claim the same item
                     else:
@@ -144,7 +146,7 @@ def main():
     sites = list_sites(a.vivado, a.part, work)
     sample = pick(sites, a.slices, a.seed)
     names = build(a.vivado, a.part, sample, work)
-    k_bits = (len(names) * 64 - 1).bit_length()
+    k_bits = (len(names) * 64).bit_length()
     designs = write_bitstreams(a.vivado, names, work, k_bits)
     found = decode(dev, work, names, designs, k_bits)
     json.dump({"sample": sample, "names": names, "k_bits": k_bits,

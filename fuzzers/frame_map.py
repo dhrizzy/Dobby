@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from dobby.bitstream.frames import CMD, DB_DIR, Device, xc7_ecc  # noqa: E402
+from dobby.bitstream.frames import CMD, DB_DIR, Device, usplus_ecc, xc7_ecc  # noqa: E402
 from dobby.bitstream.xilinx import REG, REGS, Bitstream  # noqa: E402
 
 FAMILY = {93: ("ultrascaleplus", 8), 101: ("7series", 7), 123: ("ultrascale", 8)}
@@ -63,7 +63,7 @@ def learn(device, part, normal, pfcrc):
             name = REGS[p.reg]
             inv = {v: k for k, v in CMD.items()}
             sequence.append(["w", name, inv.get(p.words[0], hex(p.words[0])) if name == "CMD" else hex(p.words[0])])
-    ecc = "xc7" if family == "7series" else None
+    ecc = {"7series": "xc7", "ultrascaleplus": "usplus"}.get(family)
     db = {"device": device, "part": part, "family": family, "idcode": hex(nb.idcode()), "frame_words": words,
           "far": {"col_shift": col_shift}, "layout": {"repeat_first": int(extra >= 1), "pad": int(extra - (extra >= 1))},
           "ecc": ecc, "preamble": nb.preamble.hex(), "rows": rows, "sequence": sequence,
@@ -73,8 +73,10 @@ def learn(device, part, normal, pfcrc):
     bad = sum(frames.get(a) != w for a, w in seq)
     if bad:
         sys.exit(f"{bad} frames disagree with the per-frame-CRC file")
-    if ecc == "xc7":
-        wrong = sum(1 for f in frames.values() if any(f) and (f[50] & 0x1FFF) != xc7_ecc(f))
+    if ecc:
+        stored = (lambda f: f[50] & 0x1FFF) if ecc == "xc7" else (lambda f: f[45] | ((f[46] & 0xFFFF) << 32))
+        model = xc7_ecc if ecc == "xc7" else usplus_ecc
+        wrong = sum(1 for f in frames.values() if any(f) and stored(f) != model(f))
         if wrong:
             sys.exit(f"ECC model disagrees on {wrong} frames")
     mine = dev.new_bitstream(frames).to_bytes()
