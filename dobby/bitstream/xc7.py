@@ -129,7 +129,7 @@ class XrayDB:
                     for fr, bit, val in bits:
                         f = frames.get(base + fr)
                         w, b = offset + (bit + start) // 32, (bit + start) % 32
-                        if (((f[w] >> b) & 1) if f else 0) != val:
+                        if (((f[w] >> b) & 1) if f and w < len(f) else 0) != val:
                             ok = False
                             break
                     if ok:
