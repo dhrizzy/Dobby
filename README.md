@@ -14,6 +14,8 @@ EDA ecosystem.
 |---|---|
 | **Projects** | `.dobby` JSON projects, design / simulation / constraint sources, templates with real board pin-outs, recent projects |
 | **Editor** | Verilog / SystemVerilog / VHDL / constraint highlighting, line numbers, auto-indent, find & replace, jump-to-error |
+| **IP Catalog** | FIFO, UART, SPI master, PWM, debouncer, block RAM, clock divider — parameterised and tested |
+| **Clocking Wizard** | PLL generation for iCE40, ECP5 and Gowin from input/output frequency |
 | **Simulation** | Icarus Verilog (default), Verilator, GHDL; VCD is captured automatically even if the testbench never calls `$dumpfile` |
 | **Waveform viewer** | Built-in, fast on large VCDs (pixel-bounded rendering), buses with hex/dec/signed/bin radix, cursor values, edge-to-edge navigation |
 | **RTL analysis** | Linting (Verilator, Yosys fallback), elaborated schematic, synthesized schematic |

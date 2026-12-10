@@ -95,3 +95,17 @@ def test_console_unknown_tool(app, win):
     win.console.setText("definitely-not-a-tool --x")
     win._console()
     assert wait(app, win) is False
+
+
+def test_ip_dialogs(app, win):
+    from dobby.gui import dialogs
+    d = dialogs.IPCatalogDialog(win.project, win)
+    d.list.setCurrentRow(1)
+    assert "module uart_0_tx" in d.preview.toPlainText()
+    d.fields["BAUD"].setText("0")
+    assert d.preview.toPlainText().startswith("//")
+    d.fields["BAUD"].setText("9600")
+    d._generate()
+    assert d.created and "ip/uart_0.v" in win.project.sources
+    c = dialogs.ClockingWizardDialog(win.project, win)
+    c.grab()

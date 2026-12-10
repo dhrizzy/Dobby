@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QFontDatabase
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog,
                                QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
@@ -240,3 +240,107 @@ class ToolsDialog(QDialog):
     def save(self):
         self._store()
         self.accept()
+
+
+class IPCatalogDialog(QDialog):
+    """Pick an IP, set parameters, generate it into <project>/ip/ and add it to the sources."""
+
+    def __init__(self, proj, parent=None):
+        from PySide6.QtWidgets import QListWidget, QListWidgetItem, QMessageBox
+        from ..core import ip
+        super().__init__(parent)
+        self.proj, self.ip, self.msg = proj, ip, QMessageBox
+        self.setWindowTitle("IP Catalog")
+        self.resize(820, 520)
+        self.list = QListWidget()
+        for name, (desc, _, _) in ip.CATALOG.items():
+            it = QListWidgetItem(f"{name}\n  {desc}")
+            it.setData(Qt.UserRole, name)
+            self.list.addItem(it)
+        self.list.currentItemChanged.connect(self._select)
+        self.form_host = QWidget()
+        self.form = QFormLayout(self.form_host)
+        self.preview = QPlainTextEdit(readOnly=True)
+        self.preview.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
+        gen = QPushButton("Generate && add to project")
+        gen.setDefault(True)
+        gen.clicked.connect(self._generate)
+        right = QVBoxLayout()
+        right.addWidget(self.form_host)
+        right.addWidget(self.preview, 1)
+        right.addWidget(gen)
+        lay = QHBoxLayout(self)
+        lay.addWidget(self.list, 1)
+        lay.addLayout(right, 2)
+        self.fields, self.created = {}, None
+        self.list.setCurrentRow(0)
+
+    def _select(self, it):
+        while self.form.rowCount():
+            self.form.removeRow(0)
+        name = it.data(Qt.UserRole)
+        self.name = name
+        self.fields = {"__mod": QLineEdit(f"{name}_0")}
+        self.form.addRow("Module name", self.fields["__mod"])
+        for k, v in self.ip.CATALOG[name][1].items():
+            self.fields[k] = QLineEdit(str(v))
+            self.form.addRow(k, self.fields[k])
+        for f in self.fields.values():
+            f.textChanged.connect(self._preview)
+        self._preview()
+
+    def _values(self):
+        return self.fields["__mod"].text().strip(), {k: f.text().strip() for k, f in self.fields.items()
+                                                     if k != "__mod"}
+
+    def _preview(self):
+        try:
+            self.preview.setPlainText(self.ip.generate(self.name, *self._values()))
+        except (ValueError, KeyError) as e:
+            self.preview.setPlainText(f"// {e}")
+
+    def _generate(self):
+        try:
+            self.created = self.ip.add_to_project(self.proj, self.name, *self._values())
+        except (ValueError, OSError) as e:
+            self.msg.warning(self, "IP Catalog", str(e))
+            return
+        self.accept()
+
+
+class ClockingWizardDialog(QDialog):
+    def __init__(self, proj, parent=None):
+        from PySide6.QtWidgets import QMessageBox
+        from ..core import ip
+        super().__init__(parent)
+        self.proj, self.ip, self.msg, self.created = proj, ip, QMessageBox, None
+        self.setWindowTitle(f"Clocking Wizard — {proj.family} {proj.part}")
+        self.setMinimumWidth(560)
+        self.fin, self.fout = QDoubleSpinBox(), QDoubleSpinBox()
+        for s, v in ((self.fin, proj.freq_mhz), (self.fout, 100.0)):
+            s.setDecimals(3)
+            s.setRange(1, 1000)
+            s.setSuffix(" MHz")
+            s.setValue(v)
+        self.mod = QLineEdit("sys_pll")
+        self.out = QPlainTextEdit(readOnly=True)
+        self.out.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
+        f = QFormLayout()
+        f.addRow("Input clock", self.fin)
+        f.addRow("Output clock", self.fout)
+        f.addRow("Module name", self.mod)
+        gen = QPushButton("Generate PLL")
+        gen.setDefault(True)
+        gen.clicked.connect(self._generate)
+        lay = QVBoxLayout(self)
+        lay.addLayout(f)
+        lay.addWidget(gen)
+        lay.addWidget(self.out, 1)
+
+    def _generate(self):
+        try:
+            self.created, log = self.ip.pll(self.proj, self.fin.value(), self.fout.value(), self.mod.text().strip())
+        except (ValueError, RuntimeError) as e:
+            self.msg.warning(self, "Clocking Wizard", str(e))
+            return
+        self.out.setPlainText(log + f"\n\nWritten to {self.created} and added to the project.")

@@ -74,6 +74,7 @@ class MainWindow(QMainWindow):
         groups = [
             ("PROJECT MANAGER", [("Project Settings…", self.project_settings), ("Add Sources…", self.add_sources),
                                  ("New Source File…", self.new_source), ("Toolchain Settings…", self.tool_settings)]),
+            ("IP INTEGRATOR", [("IP Catalog…", self.ip_catalog), ("Clocking Wizard…", self.clocking_wizard)]),
             ("SIMULATION", [("Run Behavioral Simulation", lambda: self.run(["sim"], self._after_sim)),
                             ("Open Waveform", lambda: self.open_waveform(flow.vcd_path(self.project)))]),
             ("RTL ANALYSIS", [("Run Linter", lambda: self.run(["lint"])),
@@ -183,6 +184,8 @@ class MainWindow(QMainWindow):
         m = mb.addMenu("&Tools")
         act(m, "Project Settings…", self.project_settings)
         act(m, "Toolchain Settings…", self.tool_settings)
+        act(m, "IP Catalog…", self.ip_catalog, "Ctrl+I")
+        act(m, "Clocking Wizard…", self.clocking_wizard)
         act(m, "Device Catalogue", self.device_catalogue)
 
         m = mb.addMenu("&View")
@@ -324,6 +327,21 @@ class MainWindow(QMainWindow):
         self.project.top = name
         self.project.save()
         self.refresh()
+
+    def ip_catalog(self):
+        if self._need_project():
+            d = dialogs.IPCatalogDialog(self.project, self)
+            if d.exec() and d.created:
+                self.refresh()
+                self.open_any(d.created)
+
+    def clocking_wizard(self):
+        if self._need_project():
+            d = dialogs.ClockingWizardDialog(self.project, self)
+            d.exec()
+            if d.created:
+                self.refresh()
+                self.open_any(d.created)
 
     def device_catalogue(self):
         rows = "".join(f"<tr><td><b>{html.escape(n)}</b></td><td>{html.escape(f['vendor'])}</td>"

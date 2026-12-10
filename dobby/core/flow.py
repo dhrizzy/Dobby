@@ -110,7 +110,7 @@ def vcd_path(proj):
 def _synth_plan(proj):
     fam = devices.family(proj.family)
     top = proj.top
-    lines = _read_script(proj) + [f"hierarchy -check -top {top}"]
+    lines = _read_script(proj)  # synth_* runs hierarchy -check itself, after loading vendor primitives
     if fam["synth"] == "asic":
         lib = proj.abs(proj.liberty) if proj.liberty else None
         lines.append(f"synth -top {top} -flatten")
@@ -215,8 +215,9 @@ def plan(proj, step):
             raise FlowError("no simulation sources (testbench) in project")
         return _sim_plan(proj)
     if step == "rtl":
-        return [_ys(proj, "rtl.ys", _read_script(proj) + [f"hierarchy -check -top {proj.top}",
-                                                          f"prep -top {proj.top}", "write_json build/rtl.json"])]
+        # no -check: vendor primitives (PLLs, IO buffers) stay as black-box cells in the schematic
+        return [_ys(proj, "rtl.ys", _read_script(proj) + [f"hierarchy -top {proj.top}", "proc", "opt_clean",
+                                                          "write_json build/rtl.json"])]
     if step == "synth":
         return _synth_plan(proj)
     if step == "pnr":
