@@ -85,6 +85,7 @@ class StartPage(QScrollArea):
         self.empty = QLabel("No recent projects yet — create one to get started.", objectName="muted")
         rl.addWidget(self.recent, 1)
         rl.addWidget(self.empty)
+        rl.addStretch()  # keeps the title at the top when the list is empty
         grid.addWidget(rec, 0, 1)
 
         # how FPGA design works
