@@ -38,7 +38,7 @@ jobs:
       # non-editable install: PyInstaller cannot follow setuptools' editable-install finder on Linux/macOS
       - run: pip install .[dev]
       - run: python -m pytest -q
-      - run: pyinstaller --noconfirm --windowed --name Dobby --paths . --collect-submodules dobby packaging/dobby_entry.py
+      - run: pyinstaller --noconfirm --windowed --name Dobby --paths . --collect-submodules dobby --collect-data dobby packaging/dobby_entry.py
       - name: Smoke-test the frozen app
         shell: bash
         run: |
