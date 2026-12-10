@@ -172,6 +172,10 @@ class ToolsDialog(QDialog):
         self.install.setToolTip(f"Downloads the latest {tools.suite_asset_name()} (~600 MB) into ~/.dobby")
         self.install.clicked.connect(self._install)
         self.progress = QLabel()
+        from PySide6.QtWidgets import QProgressBar
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 100)
+        self.bar.hide()
         self.table = QTableWidget(0, 2)
         self.table.setHorizontalHeaderLabels(["Tool", "Location"])
         self.table.horizontalHeader().setStretchLastSection(True)
@@ -192,6 +196,7 @@ class ToolsDialog(QDialog):
         lay.addWidget(QLabel("Extra tool directories"))
         lay.addWidget(self.dirs)
         lay.addLayout(row)
+        lay.addWidget(self.bar)
         lay.addWidget(hint)
         lay.addWidget(self.table, 1)
         lay.addWidget(bb)
@@ -202,6 +207,7 @@ class ToolsDialog(QDialog):
         from collections import deque
         from PySide6.QtCore import QTimer
         self.install.setEnabled(False)
+        self.bar.show()
         msgs, state = deque(), {}
 
         def work():
@@ -214,8 +220,15 @@ class ToolsDialog(QDialog):
 
         def poll():
             while msgs:
-                self.progress.setText(msgs.popleft())
+                m = msgs.popleft()
+                self.progress.setText(m)
+                if m.strip().endswith("%") and m.strip()[:-1].isdigit():
+                    self.bar.setValue(int(m.strip()[:-1]))
+                elif m.startswith("Unpacking"):
+                    self.bar.setRange(0, 0)  # busy while unpacking
             if "ok" in state:
+                self.bar.setRange(0, 100)
+                self.bar.setValue(100 if state["ok"] else 0)
                 self._timer.stop()
                 self.install.setEnabled(True)
                 self.rescan()

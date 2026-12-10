@@ -38,7 +38,11 @@ jobs:
       # non-editable install: PyInstaller cannot follow setuptools' editable-install finder on Linux/macOS
       - run: pip install .[dev]
       - run: python -m pytest -q
-      - run: pyinstaller --noconfirm --windowed --name Dobby --paths . --collect-submodules dobby --collect-data dobby packaging/dobby_entry.py
+      - name: Freeze
+        shell: bash
+        run: |
+          ICON=""; [ "$RUNNER_OS" != macOS ] && ICON="--icon dobby/assets/icon.ico"
+          pyinstaller --noconfirm --windowed --name Dobby $ICON --paths . --collect-submodules dobby --collect-data dobby packaging/dobby_entry.py
       - name: Smoke-test the frozen app
         shell: bash
         run: |
@@ -58,3 +62,20 @@ jobs:
             *)       tar -C dist -czf "$NAME" Dobby ;;
           esac
           gh release upload "$TAG" "$NAME" --clobber
+      - name: Windows installer (Setup.exe)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          $ver = $env:TAG.TrimStart('v')
+          & $iscc "/DAppVersion=$ver" packaging\windows\dobby.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          gh release upload $env:TAG "dist\Dobby-$ver-Setup.exe" --clobber
+      - name: Linux AppImage
+        if: runner.os == 'Linux'
+        run: |
+          sh packaging/linux/build_appimage.sh "${TAG#v}"
+          ./dist/Dobby-${TAG#v}-x86_64.AppImage --appimage-extract-and-run --version
+          gh release upload "$TAG" "dist/Dobby-${TAG#v}-x86_64.AppImage" --clobber

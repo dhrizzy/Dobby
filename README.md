@@ -1,10 +1,23 @@
-# Dobby — FPGA & ASIC design suite
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo_light.png">
+    <img src="docs/logo_dark.png" alt="Dobby" width="140">
+  </picture>
+</p>
+<h1 align="center">Dobby</h1>
+<p align="center"><b>Design, simulate and program FPGAs — free and open source.</b><br>
+Windows · Linux · macOS &nbsp;|&nbsp; <a href="../../releases/latest">Download</a></p>
 
-Dobby is a cross-platform (Windows · Linux · macOS) desktop IDE for digital hardware design.
+Dobby is a cross-platform desktop IDE for digital hardware design.
 It takes a design from RTL through simulation, synthesis, place & route and bitstream to
 a programmed board, with waveform, schematic, utilization, timing and power views along
 the way — in the spirit of Vivado/Quartus, but vendor-neutral and built on the open-source
 EDA ecosystem.
+
+![Start page](docs/start.png)
+
+New to FPGAs? The Start page and the numbered *Design flow* panel walk you from your first
+line of Verilog to a programmed board, with every step explained in plain words and a glossary.
 
 ![Project summary](docs/summary.png)
 
@@ -53,9 +66,13 @@ Any part number can be typed into *Project Settings*; the lists are presets. `do
 
 ## Install
 
-**Binaries:** download the archive for your OS from
-[Releases](../../releases), unzip, run `Dobby` (`Dobby.exe` on Windows, `Dobby.app` on macOS —
-right-click → Open the first time, since the app is unsigned).
+| OS | Download from [Releases](../../releases/latest) | |
+|---|---|---|
+| **Windows** | `Dobby-<version>-Setup.exe` | Run it, click *Next* a few times. On the last page keep *download the FPGA toolchain* ticked — Dobby fetches everything it needs from GitHub with a progress bar. |
+| **Linux** | `Dobby-<version>-x86_64.AppImage` | Make it executable (`chmod +x`, or *Properties → Allow executing*) and double-click. On first start Dobby offers to download the toolchain. |
+| **macOS** | `Dobby-<version>-macos-arm64.zip` | Unzip, right-click `Dobby.app` → *Open* (the app is not signed). |
+
+Portable archives (`windows-x64.zip`, `linux-x64.tar.gz`) are attached too.
 
 **From source** (Python ≥ 3.10):
 

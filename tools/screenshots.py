@@ -18,12 +18,15 @@ from dobby.gui.main_window import MainWindow  # noqa: E402
 out = Path(sys.argv[1] if len(sys.argv) > 1 else "docs")
 out.mkdir(parents=True, exist_ok=True)
 app = QApplication([])
+app.setOrganizationName("DobbyScreenshots")
 theme.apply(app)
 w = MainWindow()
 w.resize(1500, 920)
 p = project.create(Path(tempfile.mkdtemp()) / "blinky", "blinky", sys.argv[2] if len(sys.argv) > 2 else "ECP5")
-w.open_project(p.path)
 w.show()
+app.processEvents()
+w.grab().save(str(out / "start.png"))
+w.open_project(p.path)
 
 
 def run(steps, after=None):

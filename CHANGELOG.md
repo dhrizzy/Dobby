@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.1.0 — 2026-12-11
+
+- **New look and a beginner-friendly start.** Dobby opens on a Start page (new project, open, recent
+  projects, toolchain status) instead of silently reopening the last project. The *Design flow* panel is
+  a numbered 1–5 journey (write → simulate → synthesize → place & route → program) with plain-English
+  tooltips and a ✔ on each finished step; power, IP, verification and vendor tools sit under *Advanced*.
+  Help → *Glossary for beginners*. New logo and app icon.
+- **One-click installers.** Windows: `Dobby-<version>-Setup.exe` (shortcuts, `.dobby` file association,
+  uninstaller, per-user install). Linux: a single `AppImage`. Both download the open-source toolchain from
+  GitHub on first start with a progress bar — no manual setup.
+- **Open 7-series flow.** Artix-7, Spartan-7, Kintex-7, Virtex-7 and Zynq-7000 build without a vendor tool:
+  Yosys → nextpnr-xilinx → Dobby's own bitstream writer on the Project X-Ray database.
+- **Dobby's own Xilinx bitstream engine** (`dobby.bitstream`): packet/CRC/ECC handling, learned frame maps,
+  and a fuzzed ZU9EG logic-slice database (LUT contents and flip-flop init for every slice).
+- Fix: tests no longer write into the user's recent-projects list.
+
 ## 1.0.0 — 2026-12-10
 
 - **I/O Planner** (Ctrl+Shift+I): one row per top-level port bit with pin and I/O standard, pre-filled from

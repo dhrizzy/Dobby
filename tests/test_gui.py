@@ -19,6 +19,7 @@ from dobby.gui.waveform import WaveformPanel  # noqa: E402
 @pytest.fixture(scope="module")
 def app():
     a = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    a.setOrganizationName("DobbyTests")  # never touch the user's recent-projects list
     theme.apply(a)
     return a
 
@@ -149,3 +150,18 @@ def test_io_planner_dialog(app, win):
     assert ("clk", "input", "35", "") in rows  # pre-filled from the template's pins.pcf
     d._save()
     assert d.created.name == "io.pcf" and "constraints/io.pcf" in win.project.constraints
+
+
+def test_start_page_on_launch_and_after_close(app, tmp_path):
+    w = MainWindow()
+    assert w.stack.currentWidget() is w.start  # never auto-opens the last project
+    assert not w.d_nav.isVisible()
+    p = project.create(tmp_path / "s", "s", "iCE40")
+    w.open_project(p.path)
+    assert w.stack.currentWidget() is w.tabs
+    assert w.start.recent.count() >= 0
+    w.close_project()
+    assert w.stack.currentWidget() is w.start
+    assert any(w.start.recent.item(i).data(0x0100) == str(p.path) for i in range(w.start.recent.count()))
+    w.glossary()
+    w.close()

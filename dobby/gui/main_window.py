@@ -8,16 +8,17 @@ from pathlib import Path
 
 from PySide6.QtCore import QFileSystemWatcher, QSettings, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QColor, QFontDatabase, QKeySequence
-from PySide6.QtWidgets import (QApplication, QDockWidget, QFileDialog, QHBoxLayout, QInputDialog, QLabel,
+from PySide6.QtWidgets import (QApplication, QDockWidget, QStackedWidget, QStyle, QFileDialog, QHBoxLayout, QInputDialog, QLabel,
                                QLineEdit, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
                                QTabWidget, QTextBrowser, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from .. import __version__
-from ..core import devices, flow, power, project, reports
+from ..core import devices, flow, power, project, reports, tools
 from . import dialogs
 from .editor import EditorPane
 from .schematic import SchematicPanel
-from .theme import C
+from .start import GLOSSARY, StartPage
+from .theme import C, icon
 from .waveform import WaveformPanel
 
 RX_ERR = re.compile(r"\bERROR\b|\berror:|%Error|\bError:|\bFATAL\b")
@@ -32,16 +33,27 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"Dobby {__version__}")
         self.resize(1440, 900)
         self.setAcceptDrops(True)
-        self.settings = QSettings("Dobby", "Dobby")
+        self.settings = QSettings(QApplication.organizationName() or "Dobby", "Dobby")  # tests use their own store
         self.project = None
         self.runner = None
         self._thread = None
         self._after = None
         self._lines = deque()
 
+        self.setWindowIcon(icon())
         self.tabs = QTabWidget(tabsClosable=True, movable=True, documentMode=True)
         self.tabs.tabCloseRequested.connect(self.close_tab)
-        self.setCentralWidget(self.tabs)
+        self.start = StartPage()
+        self.start.new_project.connect(self.new_project)
+        self.start.open_project.connect(self.open_project_dialog)
+        self.start.open_example.connect(self.open_file_dialog)
+        self.start.open_recent.connect(self._open_recent)
+        self.start.setup_toolchain.connect(self.tool_settings)
+        self.start.glossary.connect(self.glossary)
+        self.stack = QStackedWidget()
+        self.stack.addWidget(self.start)
+        self.stack.addWidget(self.tabs)
+        self.setCentralWidget(self.stack)
         self.summary = QTextBrowser(openExternalLinks=False)
         self.summary.anchorClicked.connect(lambda u: self.open_any(u.toLocalFile()))
         self.summary.setOpenLinks(False)
@@ -73,54 +85,79 @@ class MainWindow(QMainWindow):
         self.nav.itemActivated.connect(self._nav_activate)
         self.nav.itemDoubleClicked.connect(self._nav_activate)
         self._nav_actions = {}
-        groups = [
-            ("PROJECT MANAGER", [("Project Settings…", self.project_settings), ("Add Sources…", self.add_sources),
-                                 ("New Source File…", self.new_source), ("Toolchain Settings…", self.tool_settings)]),
-            ("IP INTEGRATOR", [("IP Catalog…", self.ip_catalog), ("Clocking Wizard…", self.clocking_wizard)]),
-            ("SIMULATION", [("Run Behavioral Simulation", lambda: self.run(["sim"], self._after_sim)),
-                            ("Open Waveform", lambda: self.open_waveform(flow.vcd_path(self.project))),
-                            ("Run Post-Synthesis Simulation", lambda: self.run(
-                                ["synth", "postsim"], lambda: self.open_waveform(self.project.build / "postsim.vcd")))]),
-            ("VERIFICATION", [("Run Formal Verification", self.run_formal),
-                              ("Open Counterexample Trace", self._open_trace)]),
-            ("RTL ANALYSIS", [("Run Linter", lambda: self.run(["lint"])),
-                              ("I/O Planner…", self.io_planner),
-                              ("Open Elaborated Schematic",
-                               lambda: self.run(["rtl"], lambda: self.open_schematic(self.project.build / "rtl.json")))]),
-            ("SYNTHESIS", [("Run Synthesis", lambda: self.run(["synth"])),
-                           ("Synthesized Schematic", lambda: self.open_schematic(
-                               self.project.build / f"{self.project.top}.json")),
-                           ("Utilization Report", lambda: self.open_any(self.project.build / "utilization.rpt"))]),
-            ("IMPLEMENTATION", [("Run Implementation", lambda: self.run(self.needed("pnr"))),
-                                ("Implementation Log", lambda: self.open_any(self.project.build / "pnr.log"))]),
-            ("PROGRAM AND DEBUG", [("Generate Bitstream", lambda: self.run(self.needed("bitstream"))),
-                                   ("Program Device", lambda: self.run(["program"]))]),
-            ("POWER", [("Report Power", lambda: self.run(
-                (["synth"] if not (self.project.build / "stat.json").exists() else []) + ["power"],
-                lambda: self.open_any(self.project.build / "power.rpt")))]),
-            ("VENDOR TOOLS", [("Run in Vendor Tool", lambda: self.run(["vendor"])),
-                              ("Open Vendor Script", self._open_vendor_script)]),
+        P = lambda: self.project
+        steps = [
+            ("1", "Write your design", "Your HDL files, the chip/board and which pins to use.", None, [
+                ("Add or create source files…", self.add_sources, "Add existing Verilog/VHDL files to the project."),
+                ("New source file…", self.new_source, "Create a new, empty Verilog module."),
+                ("Board, chip and clock…", self.project_settings, "Change the FPGA, board, clock speed and top module."),
+                ("Pick pins (I/O Planner)…", self.io_planner, "Choose which chip pin each input/output uses."),
+                ("Check code for mistakes (lint)", lambda: self.run(["lint"]),
+                 "Finds typos, width mismatches and other common HDL mistakes in seconds.")]),
+            ("2", "Simulate", "Run the design on your PC and look at the signals — no board needed.", "sim", [
+                ("Run simulation   F5", lambda: self.run(["sim"], self._after_sim),
+                 "Runs your testbench and opens the waveform viewer."),
+                ("Open waveform", lambda: self.open_waveform(flow.vcd_path(P())), "Show the last simulation result.")]),
+            ("3", "Synthesize", "Turn your code into real logic: LUTs, flip-flops, RAM.", "synth", [
+                ("Run synthesis   F7", lambda: self.run(["synth"]),
+                 "Converts HDL into chip resources and reports how many are used."),
+                ("View schematic", lambda: self.run(["rtl"], lambda: self.open_schematic(P().build / "rtl.json")),
+                 "Draws your design as a circuit diagram."),
+                ("Resource usage report", lambda: self.open_any(P().build / "utilization.rpt"),
+                 "How many LUTs, flip-flops and other blocks your design needs.")]),
+            ("4", "Place & route", "Fit the logic onto the chip, wire it up and check the speed.", "pnr", [
+                ("Run place & route   F8", lambda: self.run(self.needed("pnr")),
+                 "Places every element on the chip, routes the wires and reports the maximum clock speed."),
+                ("Place & route log", lambda: self.open_any(P().build / "pnr.log"), "Detailed tool output.")]),
+            ("5", "Program the board", "Create the bitstream and load it onto your FPGA.", "bitstream", [
+                ("Generate bitstream   F9", lambda: self.run(self.needed("bitstream")),
+                 "Creates the file that configures the FPGA (runs earlier steps if needed)."),
+                ("Program device   F10", lambda: self.run(["program"]),
+                 "Sends the bitstream to the board over USB. Set the board name in project settings.")]),
+            ("+", "Advanced", "Power, IP blocks, verification and vendor tools.", None, [
+                ("IP Catalog…", self.ip_catalog, "Ready-made blocks: FIFO, UART, SPI, PWM, RAM…"),
+                ("Clocking Wizard (PLL)…", self.clocking_wizard, "Generate a different clock frequency."),
+                ("Power estimate", lambda: self.run(
+                    (["synth"] if not (P().build / "stat.json").exists() else []) + ["power"],
+                    lambda: self.open_any(P().build / "power.rpt")), "Early estimate of how much power the design uses."),
+                ("Post-synthesis simulation", lambda: self.run(
+                    ["synth", "postsim"], lambda: self.open_waveform(P().build / "postsim.vcd")),
+                 "Simulate the synthesized netlist instead of your source code."),
+                ("Formal verification   F11", self.run_formal, "Mathematically prove your assertions always hold."),
+                ("Open counterexample", self._open_trace, "Waveform showing how an assertion failed."),
+                ("Synthesized schematic", lambda: self.open_schematic(P().build / f"{P().top}.json"),
+                 "Circuit diagram after synthesis (chip primitives)."),
+                ("Run in vendor tool", lambda: self.run(["vendor"]),
+                 "Optional: use a vendor tool you already have installed (Vivado, Quartus…)."),
+                ("Open vendor script", self._open_vendor_script, "The script Dobby writes for the vendor tool."),
+                ("Toolchain settings…", self.tool_settings, "See which tools were found; download the toolchain.")]),
         ]
-        for g, items in groups:
-            top = QTreeWidgetItem([g])
+        self._steps = {}
+        for num, title, tip, key, items in steps:
+            top = QTreeWidgetItem([f"{num}  {title}"])
             f = top.font(0)
             f.setBold(True)
             top.setFont(0, f)
-            top.setForeground(0, QColor(C["dim"]))
-            for label, fn in items:
+            top.setToolTip(0, tip)
+            top.setFlags(top.flags() & ~Qt.ItemIsSelectable)
+            for label, fn, t in items:
                 it = QTreeWidgetItem([label])
+                it.setToolTip(0, t)
                 self._nav_actions[id(it)] = fn
                 top.addChild(it)
             self.nav.addTopLevelItem(top)
-            top.setExpanded(True)
-        self.d_nav = self._dock("Flow Navigator", self.nav, Qt.LeftDockWidgetArea)
+            top.setExpanded(num != "+")
+            if key:
+                self._steps[key] = (top, f"{num}  {title}")
+        self.nav.setIndentation(14)
+        self.d_nav = self._dock("Design flow", self.nav, Qt.LeftDockWidgetArea)
 
         self.src = QTreeWidget(headerHidden=True)
         self.src.itemDoubleClicked.connect(lambda it, _: it.data(0, Qt.UserRole) and
                                            self.open_any(self.project.abs(it.data(0, Qt.UserRole))))
         self.src.setContextMenuPolicy(Qt.CustomContextMenu)
         self.src.customContextMenuRequested.connect(self._src_menu)
-        self.d_src = self._dock("Sources", self.src, Qt.LeftDockWidgetArea)
+        self.d_src = self._dock("Project files", self.src, Qt.LeftDockWidgetArea)
         self.splitDockWidget(self.d_nav, self.d_src, Qt.Vertical)
 
         self.log = QPlainTextEdit(readOnly=True)
@@ -203,25 +240,40 @@ class MainWindow(QMainWindow):
         for d in (self.d_nav, self.d_src, self.d_log, self.d_msg):
             m.addAction(d.toggleViewAction())
         act(m, "Project Summary", lambda: self.tabs.setCurrentWidget(self.summary))
+        act(m, "Start page", self.show_start)
 
         m = mb.addMenu("&Help")
+        act(m, "Getting started", self.show_start)
+        act(m, "Glossary for beginners", self.glossary)
         act(m, "Keyboard Shortcuts", self.shortcuts)
         act(m, "About Dobby", self.about)
 
         tb = self.addToolBar("Main")
         tb.setObjectName("main")
-        tb.addAction("New", self.new_project)
-        tb.addAction("Open", self.open_project_dialog)
-        tb.addAction("Save", self.save_current)
-        tb.addSeparator()
-        tb.addAction("▶ Simulate", lambda: self.run(["sim"], self._after_sim))
-        tb.addAction("Synthesize", lambda: self.run(["synth"]))
-        tb.addAction("Implement", lambda: self.run(self.needed("pnr")))
-        tb.addAction("Bitstream", lambda: self.run(self.needed("bitstream")))
-        tb.addAction("Program", lambda: self.run(["program"]))
-        tb.addAction("Power", lambda: self.run(["power"], lambda: self.open_any(self.project.build / "power.rpt")))
-        tb.addSeparator()
-        tb.addAction("■ Stop", self.cancel)
+        tb.setMovable(False)
+        tb.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        st = self.style().standardIcon
+        for ico, text, fn, tip in (
+                (QStyle.SP_FileIcon, "New", self.new_project, "Create a new project from a working example"),
+                (QStyle.SP_DialogOpenButton, "Open", self.open_project_dialog, "Open a project"),
+                (QStyle.SP_DialogSaveButton, "Save", self.save_current, "Save the current file (Ctrl+S)"),
+                (None, None, None, None),
+                (QStyle.SP_MediaPlay, "Simulate", lambda: self.run(["sim"], self._after_sim),
+                 "Step 2: run your testbench and open the waveform (F5)"),
+                (QStyle.SP_FileDialogDetailedView, "Synthesize", lambda: self.run(["synth"]),
+                 "Step 3: turn HDL into logic (F7)"),
+                (QStyle.SP_FileDialogListView, "Place && route", lambda: self.run(self.needed("pnr")),
+                 "Step 4: fit the design onto the chip (F8)"),
+                (QStyle.SP_DriveHDIcon, "Bitstream", lambda: self.run(self.needed("bitstream")),
+                 "Step 5: create the FPGA configuration file (F9)"),
+                (QStyle.SP_ArrowUp, "Program", lambda: self.run(["program"]), "Load the bitstream onto the board (F10)"),
+                (None, None, None, None),
+                (QStyle.SP_MediaStop, "Stop", self.cancel, "Stop the running step (Ctrl+.)")):
+            if ico is None:
+                tb.addSeparator()
+                continue
+            a = tb.addAction(st(ico), text, fn)
+            a.setToolTip(tip)
 
     def _build_status(self):
         self.st_label = QLabel()
@@ -295,6 +347,7 @@ class MainWindow(QMainWindow):
 
     def tool_settings(self):
         dialogs.ToolsDialog(self).exec()
+        self.refresh()
 
     def add_sources(self):
         if not self._need_project():
@@ -673,10 +726,20 @@ class MainWindow(QMainWindow):
         p = self.project
         self.setWindowTitle(f"Dobby {__version__}" + (f" — {p.name} [{p.path}]" if p else ""))
         self.src.clear()
+        for d in (self.d_nav, self.d_src, self.d_log, self.d_msg):
+            d.setVisible(bool(p))
         if not p:
-            self.st_label.setText("No project")
-            self.summary.setHtml(WELCOME)
+            self.st_label.setText("No project open")
+            self.start.refresh(self._recent(), bool(tools.find("yosys")))
+            self.stack.setCurrentWidget(self.start)
             return
+        self.stack.setCurrentWidget(self.tabs)
+        done = {"sim": flow.vcd_path(p), "synth": p.build / "utilization.rpt", "pnr": p.build / "report.json",
+                "bitstream": flow.bitstream_path(p)}
+        for key, (item, text) in self._steps.items():
+            ok = done[key] is not None and Path(done[key]).exists()
+            item.setText(0, text + ("   ✔" if ok else ""))
+            item.setForeground(0, QColor(C["ok"] if ok else C["text"]))
         self.st_label.setText(f"{p.name}  ·  {p.family} {p.part} {p.package}  ·  top: {p.top}  ·  {p.kind} flow")
         for title, lst in (("Design Sources", p.sources), ("Simulation Sources", p.testbenches),
                            ("Constraints", p.constraints)):
@@ -690,6 +753,35 @@ class MainWindow(QMainWindow):
             self.src.addTopLevelItem(g)
             g.setExpanded(True)
         self.summary.setHtml(summary_html(p))
+
+    def _open_recent(self, path):
+        if Path(path).exists():
+            self.open_project(path)
+        elif QMessageBox.question(self, "Missing project", f"{path} no longer exists. Remove it from the list?") \
+                == QMessageBox.Yes:
+            self.settings.setValue("recent", [r for r in self._recent() if r != path])
+            self.refresh()
+
+    def show_start(self):
+        if self.project:
+            self.close_project()
+        else:
+            self.refresh()
+
+    def glossary(self):
+        b = QTextBrowser()
+        b.setHtml("<div style='padding:12px'><h2>FPGA words, explained</h2><table cellpadding=6>" +
+                  "".join(f"<tr><td valign=top><b>{html.escape(k)}</b></td><td>{v}</td></tr>" for k, v in GLOSSARY) +
+                  "</table></div>")
+        if self.project:
+            self._add_tab(b, "Glossary")
+        else:
+            from PySide6.QtWidgets import QDialog, QVBoxLayout as V
+            d = self._glossary_dlg = QDialog(self)
+            d.setWindowTitle("Glossary")
+            d.resize(720, 560)
+            V(d).addWidget(b)
+            d.show()
 
     # ------------------------------------------------------------------ misc
     def shortcuts(self):
@@ -726,13 +818,6 @@ Ctrl+.  Cancel      Ctrl+S Save     Ctrl+F Find     Ctrl+Shift+N New project
 Waveform: Ctrl+wheel zoom · Shift+wheel pan · right-drag pan · click = cursor
           ←/→ jump to previous/next edge of selected signal · F fit · Del remove
 Schematic: wheel zoom · drag to pan"""
-
-WELCOME = f"""<div style="padding:24px">
-<h1 style="color:{C['accent']}">Dobby</h1>
-<p>FPGA &amp; ASIC design suite — simulation, synthesis, implementation, bitstreams, programming and power.</p>
-<p><b>File → New Project</b> (Ctrl+Shift+N) to start from a template, or <b>File → Open Project</b>.</p>
-<p>Check <b>Tools → Toolchain Settings</b> to see which tools were found.</p></div>"""
-
 
 def _row(cells, head=False):
     tag = "th" if head else "td"

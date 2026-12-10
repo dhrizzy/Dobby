@@ -15,6 +15,9 @@ def main(argv=None):
     if argv and argv[0] in ("-V", "--version"):
         print(f"Dobby {__version__}")
         return 0
+    if argv and argv[0] == "--setup-toolchain":  # used by the installers' "finish" page
+        from .gui.app import run_gui
+        return run_gui(None, setup_toolchain=True)
     if not argv or argv[0] not in COMMANDS and argv[0] not in ("-h", "--help"):
         from .gui.app import run_gui
         return run_gui(argv[0] if argv else None)

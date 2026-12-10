@@ -25,6 +25,7 @@ include = ["dobby*"]
 
 [tool.setuptools.package-data]
 "dobby.bitstream" = ["db/*.json"]
+"dobby" = ["assets/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

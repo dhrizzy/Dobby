@@ -8,7 +8,7 @@ from .. import __version__
 from . import theme
 
 
-def run_gui(path=None):
+def run_gui(path=None, setup_toolchain=False):
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName("Dobby")
     app.setOrganizationName("Dobby")
@@ -27,9 +27,28 @@ def run_gui(path=None):
     if path:
         p = Path(path)
         w.open_project(p) if p.suffix == ".dobby" else w.open_any(p)
-    else:
-        recent = w._recent()
-        if recent and Path(recent[0]).exists():
-            w.open_project(recent[0])
     w.show()
+    from PySide6.QtCore import QSettings, QTimer
+    from ..core import tools
+    from . import dialogs
+    s = QSettings("Dobby", "Dobby")
+
+    def first_run():
+        """Installer hand-off / first launch: get the open-source toolchain without any manual steps."""
+        if tools.find("yosys"):
+            return
+        if not setup_toolchain:
+            if s.value("toolchain_prompted"):
+                return
+            s.setValue("toolchain_prompted", 1)
+            if QMessageBox.question(w, "Welcome to Dobby",
+                                    "Dobby uses free open-source FPGA tools (Yosys, nextpnr, Icarus Verilog …).\n\n"
+                                    "Download and set them up now? (about 600 MB, one time)") != QMessageBox.Yes:
+                return
+        d = dialogs.ToolsDialog(w)
+        d.show()
+        d._install()
+        d.finished.connect(w.refresh)
+
+    QTimer.singleShot(300, first_run)
     return app.exec()
