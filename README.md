@@ -16,6 +16,7 @@ EDA ecosystem.
 | **Editor** | Verilog / SystemVerilog / VHDL / constraint highlighting, line numbers, auto-indent, find & replace, jump-to-error |
 | **IP Catalog** | FIFO, UART, SPI master, PWM, debouncer, block RAM, clock divider — parameterised and tested |
 | **Clocking Wizard** | PLL generation for iCE40, ECP5 and Gowin from input/output frequency |
+| **I/O Planner** | Pin and I/O-standard table per port bit, written in each family's own constraint format |
 | **Simulation** | Icarus Verilog (default), Verilator, GHDL; VCD is captured automatically even if the testbench never calls `$dumpfile` |
 | **Waveform viewer** | Built-in, fast on large VCDs (pixel-bounded rendering), buses with hex/dec/signed/bin radix, cursor values, edge-to-edge navigation |
 | **Verification** | Gate-level simulation of the synthesized netlist; formal proofs (SymbiYosys) with counterexample waveforms |
@@ -93,6 +94,8 @@ dobby tools                               # what was found where
 | F6 | Lint | F10 | Program |
 | F7 | Synthesize | Ctrl+B | Build all |
 | F8 | Implement | Ctrl+. | Cancel |
+| Shift+F5 | Post-synthesis sim | F11 | Formal verification |
+| Ctrl+I | IP Catalog | Ctrl+Shift+I | I/O Planner |
 
 Waveform: Ctrl+wheel zoom, Shift+wheel pan, click for cursor, ←/→ jump between edges, F fit, Del remove.
 
@@ -109,6 +112,8 @@ dobby/
     reports.py     # Yosys stat / nextpnr report parsing
     power.py       # activity-based power model
     vendor.py      # Vivado / Quartus / Radiant / Gowin / Libero batch scripts
+    ip.py          # IP catalog + clocking wizard
+    io_plan.py     # I/O planner constraint writers/readers
   gui/             # PySide6 (Qt 6) front end
 tests/             # unit + end-to-end tests with the real toolchain
 ```

@@ -6,7 +6,7 @@ import threading
 from collections import deque
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt, QTimer, QUrl
+from PySide6.QtCore import QFileSystemWatcher, QSettings, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QColor, QFontDatabase, QKeySequence
 from PySide6.QtWidgets import (QApplication, QDockWidget, QFileDialog, QHBoxLayout, QInputDialog, QLabel,
                                QLineEdit, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QPushButton,
@@ -53,6 +53,8 @@ class MainWindow(QMainWindow):
         self._build_status()
         self.timer = QTimer(self, interval=50, timeout=self._drain)
         self.timer.start()
+        self.watcher = QFileSystemWatcher(self)
+        self.watcher.fileChanged.connect(self._file_changed)
         self.refresh()
         geo = self.settings.value("geometry")
         if geo is not None:
@@ -82,6 +84,7 @@ class MainWindow(QMainWindow):
             ("VERIFICATION", [("Run Formal Verification", self.run_formal),
                               ("Open Counterexample Trace", self._open_trace)]),
             ("RTL ANALYSIS", [("Run Linter", lambda: self.run(["lint"])),
+                              ("I/O Planner…", self.io_planner),
                               ("Open Elaborated Schematic",
                                lambda: self.run(["rtl"], lambda: self.open_schematic(self.project.build / "rtl.json")))]),
             ("SYNTHESIS", [("Run Synthesis", lambda: self.run(["synth"])),
@@ -193,6 +196,7 @@ class MainWindow(QMainWindow):
         act(m, "Toolchain Settings…", self.tool_settings)
         act(m, "IP Catalog…", self.ip_catalog, "Ctrl+I")
         act(m, "Clocking Wizard…", self.clocking_wizard)
+        act(m, "I/O Planner…", self.io_planner, "Ctrl+Shift+I")
         act(m, "Device Catalogue", self.device_catalogue)
 
         m = mb.addMenu("&View")
@@ -395,6 +399,7 @@ class MainWindow(QMainWindow):
             else:
                 w = EditorPane(path)
                 w.editor.dirty_changed.connect(lambda d, w=w: self._mark(w, d))
+                self.watcher.addPath(str(path))
         except Exception as e:  # unreadable or malformed file: report, never crash
             QMessageBox.warning(self, "Open", f"Could not open {path.name}:\n{e}")
             return
@@ -436,6 +441,44 @@ class MainWindow(QMainWindow):
         tool = devices.family(self.project.family).get("vendor_tool")
         self.open_any(self.project.build / (tool or "vendor") / "run.tcl")
 
+    def _file_changed(self, path):
+        """Reload editors whose file changed on disk; never discard unsaved edits."""
+        i = self._find_tab(str(Path(path).resolve()))
+        w = self.tabs.widget(i) if i >= 0 else None
+        if not isinstance(w, EditorPane) or not Path(path).exists():
+            return
+        if Path(path) not in [Path(f) for f in self.watcher.files()]:
+            self.watcher.addPath(path)  # editors that save via rename drop the watch
+        disk = Path(path).read_text(encoding="utf-8", errors="replace")
+        if disk == w.editor.toPlainText():
+            return
+        if w.editor.dirty:
+            self.log_line(f"WARNING: {path} changed on disk; keeping your unsaved edits")
+            return
+        line = w.editor.textCursor().blockNumber() + 1
+        w.editor.setPlainText(disk)
+        w.editor.document().setModified(False)
+        w.editor.goto_line(line)
+        self.log_line(f"Reloaded {path} (changed on disk)")
+
+    def io_planner(self):
+        if not self._need_project():
+            return
+
+        def show():
+            from ..core import io_plan
+            try:
+                ports = io_plan.ports(self.project.build / "rtl.json", self.project.top)
+            except (OSError, ValueError, KeyError) as e:
+                QMessageBox.warning(self, "I/O Planner", f"Could not read the top-level ports: {e}")
+                return
+            d = dialogs.IOPlannerDialog(self.project, ports, self)
+            if d.exec() and d.created:
+                self.refresh()
+                self.open_any(d.created)
+
+        self.run(["rtl"], show)
+
     def _mark(self, w, dirty):
         i = self.tabs.indexOf(w)
         if i >= 0:
@@ -467,6 +510,8 @@ class MainWindow(QMainWindow):
             if r == QMessageBox.Save:
                 w.editor.save()
         self.tabs.removeTab(i)
+        if isinstance(w, EditorPane):
+            self.watcher.removePath(str(w.editor.path))
         w.deleteLater()
 
     def _confirm_close_editors(self):

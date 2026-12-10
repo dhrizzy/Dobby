@@ -5,7 +5,6 @@ import time
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-os.environ["DOBBY_CONFIG"] = os.path.join(os.path.dirname(__file__), "..", "build", "test-config.json")
 QtWidgets = pytest.importorskip("PySide6.QtWidgets")
 
 from conftest import need  # noqa: E402
@@ -127,3 +126,26 @@ def test_settings_dialog_roundtrip(app, win):
     d.formal_mode.setCurrentText("bmc")
     d.apply()
     assert project.Project.load(win.project.path).formal_mode == "bmc"
+
+
+def test_reload_on_external_change(app, win):
+    ed = win.open_any(win.project.abs("rtl/top.v"))
+    win.project.abs("rtl/top.v").write_text("// changed outside\n")
+    win._file_changed(str(win.project.abs("rtl/top.v")))
+    assert ed.editor.toPlainText() == "// changed outside\n" and not ed.editor.dirty
+    ed.editor.insertPlainText("mine ")
+    win.project.abs("rtl/top.v").write_text("// again\n")
+    win._file_changed(str(win.project.abs("rtl/top.v")))
+    assert "mine" in ed.editor.toPlainText()  # unsaved edits are never discarded
+
+
+@need("yosys")
+def test_io_planner_dialog(app, win):
+    from dobby.core import io_plan
+    from dobby.gui import dialogs
+    assert flow.Runner(win.project, lambda _: None).run(["rtl"])
+    d = dialogs.IOPlannerDialog(win.project, io_plan.ports(win.project.build / "rtl.json", "top"), win)
+    rows = d.rows()
+    assert ("clk", "input", "35", "") in rows  # pre-filled from the template's pins.pcf
+    d._save()
+    assert d.created.name == "io.pcf" and "constraints/io.pcf" in win.project.constraints

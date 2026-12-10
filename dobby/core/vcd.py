@@ -59,27 +59,31 @@ def parse(path):
             if "$enddefinitions" in line:
                 break
         i = 0
-        while i < len(toks):
-            t = toks[i]
-            if t == "$scope":
-                scope.append(toks[i + 2])
-                i += 3
-            elif t == "$upscope":
-                scope.pop()
-                i += 1
-            elif t == "$var":
-                kind, width, code, name = toks[i + 1], int(toks[i + 2]), toks[i + 3], toks[i + 4]
-                if i + 5 < len(toks) and toks[i + 5].startswith("["):  # "data [7:0]" written as two tokens
-                    name += toks[i + 5]
-                vcd.vars.append(Var(name, ".".join(scope), width, code, kind))
-                by_code.setdefault(code, ([], []))
-                while toks[i] != "$end":
+        try:  # a truncated/corrupt header keeps whatever was declared before the damage
+            while i < len(toks):
+                t = toks[i]
+                if t == "$scope":
+                    scope.append(toks[i + 2])
+                    i += 3
+                elif t == "$upscope":
+                    if scope:
+                        scope.pop()
                     i += 1
-            elif t == "$timescale":
-                j = toks.index("$end", i)
-                vcd.timescale = "".join(toks[i + 1:j])
-                i = j
-            i += 1
+                elif t == "$var":
+                    j = toks.index("$end", i)  # ValueError if the declaration was cut off
+                    kind, width, code, name = toks[i + 1], int(toks[i + 2]), toks[i + 3], toks[i + 4]
+                    if i + 5 < j and toks[i + 5].startswith("["):  # "data [7:0]" written as two tokens
+                        name += toks[i + 5]
+                    vcd.vars.append(Var(name, ".".join(scope), width, code, kind))
+                    by_code.setdefault(code, ([], []))
+                    i = j
+                elif t == "$timescale":
+                    j = toks.index("$end", i)
+                    vcd.timescale = "".join(toks[i + 1:j])
+                    i = j
+                i += 1
+        except (IndexError, ValueError):
+            pass
         # ---- value changes ----
         now, pending, in_comment = 0, None, False
         for line in f:
@@ -92,7 +96,10 @@ def parse(path):
                     _add(by_code, t, now, pending)
                     pending = None
                 elif c == "#":
-                    now = int(t[1:])
+                    try:
+                        now = int(t[1:])
+                    except ValueError:  # corrupt timestamp: keep the previous time
+                        pass
                 elif c in "01xXzZ":
                     _add(by_code, t[1:], now, c.lower())
                 elif c in "bBrR":

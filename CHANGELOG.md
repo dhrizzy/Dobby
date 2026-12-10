@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0 — 2026-12-10
+
+- **I/O Planner** (Ctrl+Shift+I): one row per top-level port bit with pin and I/O standard, pre-filled from
+  existing constraints; writes PCF / LPF / CST / PDC / XDC (with `create_clock`) / Quartus Tcl. Inputs are
+  validated so a pin field cannot inject extra constraint commands.
+- Editors reload files changed on disk; unsaved edits are never discarded.
+- VCD parser tolerates truncated or corrupt files (e.g. from a crashed simulation).
+- Performance test: a 100k-timestep VCD parses and renders within budget.
+
 ## 0.3.0 — 2026-12-10
 
 - **Post-synthesis (gate-level) simulation** (Shift+F5): simulates the synthesized netlist against Yosys's

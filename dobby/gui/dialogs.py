@@ -354,3 +354,52 @@ class ClockingWizardDialog(QDialog):
             self.msg.warning(self, "Clocking Wizard", str(e))
             return
         self.out.setPlainText(log + f"\n\nWritten to {self.created} and added to the project.")
+
+
+class IOPlannerDialog(QDialog):
+    """Pin + IO-standard table for every top-level port bit (ports come from the elaborated netlist)."""
+
+    def __init__(self, proj, port_list, parent=None):
+        from PySide6.QtWidgets import QMessageBox
+        from ..core import io_plan
+        super().__init__(parent)
+        self.proj, self.io, self.msg, self.created = proj, io_plan, QMessageBox, None
+        ext = io_plan.ext_for(proj.family)
+        self.setWindowTitle(f"I/O Planner — {proj.family} {proj.part}  ({ext} constraints)")
+        self.resize(720, 560)
+        existing = io_plan.read(proj)
+        default_std = io_plan.DEFAULT_STD.get(ext, "")
+        self.table = QTableWidget(len(port_list), 4)
+        self.table.setHorizontalHeaderLabels(["Port", "Direction", "Pin / site", "I/O standard"])
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.verticalHeader().hide()
+        for r, (name, d) in enumerate(port_list):
+            pin, std = existing.get(name, ("", ""))
+            for c, text in enumerate([name, d, pin, std or (default_std if pin else "")]):
+                it = QTableWidgetItem(text)
+                if c < 2:
+                    it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+                self.table.setItem(r, c, it)
+        self.table.resizeColumnsToContents()
+        hint = QLabel("Leave a pin empty to let the tools place that port. Saving writes "
+                      f"constraints/io{ext}, which replaces any other {ext} file in the project.")
+        hint.setWordWrap(True)
+        bb = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self._save)
+        bb.rejected.connect(self.reject)
+        lay = QVBoxLayout(self)
+        lay.addWidget(self.table, 1)
+        lay.addWidget(hint)
+        lay.addWidget(bb)
+
+    def rows(self):
+        t = self.table
+        return [tuple(t.item(r, c).text() for c in range(4)) for r in range(t.rowCount())]
+
+    def _save(self):
+        try:
+            self.created = self.io.write(self.proj, self.rows())
+        except ValueError as e:
+            self.msg.warning(self, "I/O Planner", str(e))
+            return
+        self.accept()
