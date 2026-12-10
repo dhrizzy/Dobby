@@ -210,3 +210,29 @@ def create(directory, name, family="iCE40", part=None, package=None, template=Tr
             p.constraints = [f"constraints/{fname}"]
     p.save()
     return p
+
+
+# Example projects shipped with Dobby (dobby/examples/<key>), richest first.
+EXAMPLES = {
+    "goblin": ("Goblin", "RISC-V CPU + NPU system-on-chip",
+               "The BZBZ CPU and the Clanker NPU on one bus; the firmware runs a matrix multiply 451x faster "
+               "on the NPU than on the CPU"),
+    "bzbz": ("BZBZ", "5-stage RISC-V RV32IM CPU",
+             "Pipelined RISC-V CPU with forwarding, hazard detection, multiply/divide, its own assembler and a "
+             "reference simulator"),
+    "clanker": ("Clanker", "8x8 int8 AI accelerator (NPU)",
+                "Systolic-array matrix engine: 64 multiply-accumulates per cycle with bias, ReLU and requantize"),
+}
+EXAMPLES_DIR = Path(__file__).resolve().parents[1] / "examples"
+
+
+def install_example(key, dest_root):
+    """Copy example `key` into dest_root/<Name> (or <Name>-2, -3 ... if taken); returns its .dobby path."""
+    import shutil
+    name = EXAMPLES[key][0]
+    src = EXAMPLES_DIR / key
+    dest, n = Path(dest_root) / name, 2
+    while dest.exists():
+        dest, n = Path(dest_root) / f"{name}-{n}", n + 1
+    shutil.copytree(src, dest)
+    return next(dest.glob("*.dobby"))

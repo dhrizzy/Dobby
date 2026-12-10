@@ -1,0 +1,28 @@
+{
+  "name": "bzbz",
+  "top": "bzbz_top",
+  "sources": [
+    "rtl/bzbz_alu.v",
+    "rtl/bzbz_decode.v",
+    "rtl/bzbz_regfile.v",
+    "rtl/bzbz_muldiv.v",
+    "rtl/bzbz_core.v",
+    "rtl/bzbz_ram.v",
+    "rtl/bzbz_uart_tx.v",
+    "rtl/bzbz_top.v"
+  ],
+  "testbenches": ["sim/tb_bzbz.v"],
+  "constraints": ["constraints/ulx3s.lpf"],
+  "family": "ECP5",
+  "part": "25k",
+  "package": "CABGA381",
+  "backend": "auto",
+  "freq_mhz": 25.0,
+  "sim_top": "tb",
+  "sim_tool": "auto",
+  "board": "ulx3s",
+  "liberty": "",
+  "defines": [],
+  "formal_mode": "prove",
+  "formal_depth": 20
+}

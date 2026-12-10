@@ -96,3 +96,24 @@ def test_xray_part_lookup(tmp_path):
     assert (hit["device"], hit["fabric"]) == ("xc7a35t", "xc7a50t")
     with pytest.raises(KeyError):
         xc7.find_part(tmp_path, "xc7k325tffg900-2")
+
+
+def test_examples_install_and_load(tmp_path):
+    for key in project.EXAMPLES:
+        first = project.install_example(key, tmp_path)
+        again = project.install_example(key, tmp_path)   # never overwrites an existing copy
+        assert first.parent != again.parent and again.parent.name.endswith("-2")
+        p = project.Project.load(first)
+        assert p.sources and all(p.abs(s).exists() for s in p.sources + p.testbenches + p.constraints)
+
+
+@pytest.mark.parametrize("key", ["bzbz", "goblin", "clanker"])
+def test_examples_simulate(tmp_path, key):
+    if not flow.tools.find("iverilog"):
+        pytest.skip("iverilog missing")
+    p = project.Project.load(project.install_example(key, tmp_path))
+    log = []
+    assert flow.Runner(p, log.append).run(["sim"]), "\n".join(log[-20:])
+    assert flow.vcd_path(p).exists()
+    text = "\n".join(log)
+    assert {"bzbz": "Hello from BZBZ", "goblin": "all 64 results match", "clanker": "PASS"}[key] in text

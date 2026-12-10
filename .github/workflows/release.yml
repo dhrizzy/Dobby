@@ -42,7 +42,7 @@ jobs:
         shell: bash
         run: |
           ICON=""; [ "$RUNNER_OS" != macOS ] && ICON="--icon dobby/assets/icon.ico"
-          pyinstaller --noconfirm --windowed --name Dobby $ICON --paths . --collect-submodules dobby --collect-data dobby packaging/dobby_entry.py
+          pyinstaller --noconfirm --windowed --name Dobby $ICON --paths . --collect-submodules dobby --collect-data dobby --add-data dobby/examples:dobby/examples packaging/dobby_entry.py
       - name: Smoke-test the frozen app
         shell: bash
         run: |

@@ -50,6 +50,7 @@ class MainWindow(QMainWindow):
         self.start.open_recent.connect(self._open_recent)
         self.start.setup_toolchain.connect(self.tool_settings)
         self.start.glossary.connect(self.glossary)
+        self.start.open_example_project.connect(self.open_example)
         self.stack = QStackedWidget()
         self.stack.addWidget(self.start)
         self.stack.addWidget(self.tabs)
@@ -198,6 +199,10 @@ class MainWindow(QMainWindow):
         act(m, "New Project…", self.new_project, "Ctrl+Shift+N")
         act(m, "Open Project…", self.open_project_dialog, "Ctrl+O")
         self.recent = m.addMenu("Recent Projects")
+        examples = m.addMenu("Open Example")
+        for key, (name, desc, _) in project.EXAMPLES.items():
+            a = examples.addAction(f"{name}  —  {desc}")
+            a.triggered.connect(lambda _=False, k=key: self.open_example(k))
         self.recent.aboutToShow.connect(self._fill_recent)
         act(m, "Close Project", self.close_project)
         m.addSeparator()
@@ -762,6 +767,20 @@ class MainWindow(QMainWindow):
             self.settings.setValue("recent", [r for r in self._recent() if r != path])
             self.refresh()
 
+    def open_example(self, key):
+        """Copy a bundled example into ~/DobbyProjects (never over an existing copy) and open it."""
+        if self.project and not self._confirm_close_editors():
+            return
+        try:
+            path = project.install_example(key, Path.home() / "DobbyProjects")
+        except OSError as e:
+            QMessageBox.warning(self, "Example", f"Could not copy the example: {e}")
+            return
+        self.open_project(path)
+        readme = path.parent / "README.md"
+        if readme.exists():
+            self.open_any(readme)
+
     def show_start(self):
         if self.project:
             self.close_project()
@@ -790,6 +809,7 @@ class MainWindow(QMainWindow):
     def about(self):
         QMessageBox.about(self, "About Dobby",
                           f"<h3>Dobby {__version__}</h3><p>Cross-platform FPGA &amp; ASIC design suite.</p>"
+                          "<p>Made by <b>Dhruv Rohilla</b>.</p>"
                           "<p>Built on Yosys, nextpnr, Icarus Verilog, Verilator, GHDL and openFPGALoader; "
                           "bridges to Vivado, Quartus, Radiant, Gowin EDA and Libero.</p>")
 

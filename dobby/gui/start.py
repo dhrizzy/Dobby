@@ -34,6 +34,7 @@ class StartPage(QScrollArea):
     open_recent = Signal(str)
     open_example = Signal()
     setup_toolchain = Signal()
+    open_example_project = Signal(str)
     glossary = Signal()
 
     def __init__(self, parent=None):
@@ -113,6 +114,19 @@ class StartPage(QScrollArea):
         tl.addWidget(self.tc_btn)
         tl.addStretch()
         grid.addWidget(tc, 1, 1)
+        # example projects
+        ex, el = card("Example projects: real designs to explore")
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        from ..core.project import EXAMPLES
+        for key, (name, desc, detail) in EXAMPLES.items():
+            b = QPushButton(f"{name}\n{desc}", objectName="action")
+            b.setMinimumHeight(74)
+            b.setToolTip(f"{detail}.\nCopies {name} into your DobbyProjects folder and opens it.")
+            b.clicked.connect(lambda _=False, k=key: self.open_example_project.emit(k))
+            row.addWidget(b, 1)
+        el.addLayout(row)
+        grid.addWidget(ex, 2, 0, 1, 2)
         grid.setColumnStretch(0, 3)
         grid.setColumnStretch(1, 2)
 

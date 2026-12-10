@@ -40,6 +40,12 @@ def _hdl(proj, files, exts):
     return [f for f in files if Path(f).suffix.lower() in exts]
 
 
+def _incdirs(proj):
+    """-I flags: the project root plus every folder holding a source, so `include "x.vh"` just works."""
+    dirs = dict.fromkeys(["."] + [Path(f).parent.as_posix() or "." for f in proj.sources + proj.testbenches])
+    return [f"-I{d}" for d in dirs]
+
+
 def _read_script(proj):
     v = _hdl(proj, proj.sources, {".v", ".sv"})
     vh = _hdl(proj, proj.sources, {".vhd", ".vhdl"})
@@ -48,7 +54,7 @@ def _read_script(proj):
     defs = " ".join(f"-D{d}" for d in proj.defines)
     lines = []
     if v:
-        lines.append(f"read_verilog -sv {defs} -I. " + " ".join(_q(f) for f in v))
+        lines.append(f"read_verilog -sv {defs} {' '.join(_incdirs(proj))} " + " ".join(_q(f) for f in v))
     if vh:  # needs the yosys-ghdl plugin (bundled with OSS CAD Suite on Linux/macOS)
         lines.append("plugin -i ghdl")
         lines.append(f"ghdl --std=08 {' '.join(_q(f) for f in vh)} -e {proj.top}")
@@ -72,6 +78,7 @@ def _sim_plan(proj):
     tool = proj.sim_tool
     if tool == "auto":
         tool = "ghdl" if _hdl(proj, files, {".vhd", ".vhdl"}) else "iverilog"
+    proj.build.mkdir(parents=True, exist_ok=True)  # simulator output and the testbench's own $dumpfile
     vcd = proj.build / "sim.vcd"
     if tool == "ghdl":
         g = ["--std=08", "--workdir=build"]
@@ -82,7 +89,7 @@ def _sim_plan(proj):
         return [["verilator", "--binary", "--trace", "-Wno-fatal", "-j", "0", "--top-module", proj.sim_top,
                  "-Mdir", obj, *files], [str(proj.build / "obj_dir" / f"V{proj.sim_top}")]]
     # iverilog: inject a dump module unless the testbench already dumps somewhere
-    argv = ["iverilog", "-g2012", "-o", "build/sim.vvp", "-I.", *(f"-D{d}" for d in proj.defines),
+    argv = ["iverilog", "-g2012", "-o", "build/sim.vvp", *_incdirs(proj), *(f"-D{d}" for d in proj.defines),
             "-s", proj.sim_top]
     if not _dumpfile(proj):
         dump = proj.build / "dobby_dump.v"
@@ -135,7 +142,7 @@ def _postsim_plan(proj):
     dump = proj.build / "dobby_dump_post.v"
     dump.write_text(f'module dobby_dump; initial begin $dumpfile("{vcd.as_posix()}"); '
                     f"$dumpvars(0, {proj.sim_top}); end endmodule\n")
-    return [["iverilog", "-g2012", "-o", "build/postsim.vvp", "-grelative-include", "-DNO_ICE40_DEFAULT_ASSIGNMENTS", "-I.",
+    return [["iverilog", "-g2012", "-o", "build/postsim.vvp", "-grelative-include", "-DNO_ICE40_DEFAULT_ASSIGNMENTS", *_incdirs(proj),
              "-s", proj.sim_top, "-s", "dobby_dump", str(dump), netlist.as_posix(),
              *(l.as_posix() for l in libs), *proj.testbenches],
             ["vvp", "-n", "build/postsim.vvp"]]
@@ -295,7 +302,7 @@ def _lint_plan(proj):
     vb = tools.find("verilator_bin") or tools.find("verilator")
     if v and vb:
         return [[vb, "--lint-only", "-Wall", "-Wno-DECLFILENAME", "-Wno-UNUSEDSIGNAL", "-Wno-UNUSEDPARAM",
-                 "--top-module", proj.top, "-I.", *v]]
+                 "--top-module", proj.top, *_incdirs(proj), *v]]
     return [_ys(proj, "lint.ys", _read_script(proj) + [f"hierarchy -check -top {proj.top}", "proc", "check"])]
 
 

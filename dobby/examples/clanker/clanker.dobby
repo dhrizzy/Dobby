@@ -1,0 +1,25 @@
+{
+  "name": "clanker",
+  "top": "clanker",
+  "sources": [
+    "rtl/clanker_pe.v",
+    "rtl/clanker_array.v",
+    "rtl/clanker_skew.v",
+    "rtl/clanker_bank.v",
+    "rtl/clanker.v"
+  ],
+  "testbenches": ["sim/tb_clanker.v"],
+  "constraints": [],
+  "family": "ECP5",
+  "part": "85k",
+  "package": "CABGA381",
+  "backend": "auto",
+  "freq_mhz": 50.0,
+  "sim_top": "tb",
+  "sim_tool": "auto",
+  "board": "ulx3s",
+  "liberty": "",
+  "defines": [],
+  "formal_mode": "prove",
+  "formal_depth": 20
+}

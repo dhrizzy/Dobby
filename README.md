@@ -21,6 +21,16 @@ line of Verilog to a programmed board, with every step explained in plain words 
 
 ![Project summary](docs/summary.png)
 
+## Example projects
+
+Dobby ships with three real designs, one click away on the Start page:
+
+| | |
+|---|---|
+| **[Goblin](https://github.com/dhrizzy/Goblin)** | RISC-V system-on-chip: CPU + NPU on one bus, runs a matrix multiply 451× faster on the NPU |
+| **[BZBZ](https://github.com/dhrizzy/BZBZ)** | 5-stage pipelined RV32IM CPU with its own assembler and reference simulator |
+| **[Clanker](https://github.com/dhrizzy/Clanker)** | 8×8 int8 systolic-array matrix engine, 64 MAC/cycle |
+
 ## Features
 
 | Area | What Dobby does |
@@ -142,6 +152,10 @@ pip install -e .[dev]
 python -m pytest -q          # tool-dependent tests skip when a tool is missing
 python tools/screenshots.py docs
 ```
+
+## Author
+
+Made by **Dhruv Rohilla**.
 
 ## License
 

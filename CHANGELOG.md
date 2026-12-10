@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.0 — 2026-12-11
+
+- **Example projects**, one click from the Start page or *File → Open Example*, copied into
+  `~/DobbyProjects` and opened with their README:
+  - **Goblin** – RISC-V system-on-chip: the BZBZ CPU and the Clanker NPU on one bus. The firmware
+    multiplies matrices on the NPU and on the CPU and prints the speed-up (451×) over the UART.
+  - **BZBZ** – 5-stage pipelined RV32IM CPU with its own assembler and reference simulator.
+  - **Clanker** – 8×8 int8 systolic-array matrix engine, 64 multiply-accumulates per cycle.
+- Include paths: every folder that holds a source is searched for `` `include `` files.
+- Simulation always creates `build/` first, so testbenches can write their own waveform files there.
+- Help → About credits the author.
+
 ## 1.1.1 — 2026-12-11
 
 - **Readable schematics.** Orthogonal wire routing: each net has its own track, wires that skip columns or

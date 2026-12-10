@@ -212,3 +212,12 @@ def test_schematic_real_netlists(app, win):
     sch.view.zoom(1.25)
     assert abs(sch.view.transform().m11() - s0 * 1.25) < 1e-6
     sch.fit()
+
+
+def test_open_example_from_gui(app, tmp_path, monkeypatch):
+    monkeypatch.setattr(project.Path, "home", staticmethod(lambda: tmp_path))
+    w = MainWindow()
+    w.open_example("bzbz")
+    assert w.project and w.project.name == "bzbz" and w.stack.currentWidget() is w.tabs
+    assert (tmp_path / "DobbyProjects" / "BZBZ" / "bzbz.dobby").exists()
+    w.close()
