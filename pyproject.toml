@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dobby-eda"
+dynamic = ["version"]
+description = "Cross-platform FPGA & ASIC design suite: editor, simulation, synthesis, place & route, bitstream, programming, power."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["PySide6>=6.5"]
+
+[project.optional-dependencies]
+dev = ["pytest", "pyinstaller"]
+
+[project.scripts]
+dobby = "dobby.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "dobby.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["dobby*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

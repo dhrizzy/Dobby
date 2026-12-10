@@ -1,0 +1,71 @@
+import json
+
+import pytest
+
+from dobby.core import devices, flow, power, project, reports, vendor
+
+
+def test_project_roundtrip(tmp_path):
+    p = project.create(tmp_path / "blink", "blink", "ECP5")
+    q = project.Project.load(p.path)
+    assert q.family == "ECP5" and q.part == "25k" and q.package == "CABGA381"
+    assert q.sources == ["rtl/top.v"] and q.testbenches == ["sim/tb.v"]
+    assert q.constraints == ["constraints/pins.lpf"]
+    assert (tmp_path / "blink" / "constraints" / "pins.lpf").exists()
+    (tmp_path / "blink" / "rtl" / "tb_extra.v").write_text("")
+    assert q.add_file(tmp_path / "blink" / "rtl" / "tb_extra.v") is q.testbenches
+    assert q.add_file(tmp_path / "blink" / "rtl" / "top.v") is None
+
+
+@pytest.mark.parametrize("fam", list(devices.FAMILIES))
+def test_every_family_plans_synthesis(tmp_path, fam):
+    p = project.create(tmp_path / "p", "p", fam)
+    (cmd,) = flow.plan(p, "synth")
+    assert cmd[0] == "yosys"
+    script = (p.build / "synth.ys").read_text()
+    assert "stat -json" in script and "write_json" in script
+    kind = devices.flow_kind(fam)
+    if kind == "open":
+        assert flow.plan(p, "pnr")[0][0].startswith("nextpnr")
+        assert flow.plan(p, "bitstream")
+    else:
+        with pytest.raises(flow.FlowError):
+            flow.plan(p, "pnr")
+
+
+def test_vendor_scripts(tmp_path):
+    for fam, needle in [("Artix-7", "synth_design -top top -part xc7a35ticsg324-1L"),
+                        ("Cyclone V", "execute_flow -compile"), ("Certus/CertusPro-NX", "prj_run PAR"),
+                        ("PolarFire", "-die MPF300T -package FCG1152"), ("Gowin", "set_device -name GW1N-9C")]:
+        p = project.create(tmp_path / fam.replace("/", "_"), "t", fam)
+        argv = vendor.command(p)
+        tool = devices.family(fam)["vendor_tool"]
+        assert needle in (p.build / tool / "run.tcl").read_text(), fam
+        assert argv[0] in ("vivado", "quartus_sh", "radiantc", "gw_sh", "libero")
+
+
+def test_reports_and_power(tmp_path):
+    p = project.create(tmp_path / "p", "p", "iCE40")
+    p.build.mkdir()
+    stat = {"design": {"num_cells": 30, "num_cells_by_type": {"SB_LUT4": 20, "SB_DFF": 8, "SB_CARRY": 1, "SB_IO": 2,
+                                                              "SB_RAM40_4K": 1, "SB_GB": 1}}}
+    (p.build / "stat.json").write_text(json.dumps(stat))
+    s = reports.summarize(reports.load_stat(p.build))
+    assert s == {"lut": 20, "ff": 8, "carry": 1, "io": 2, "ram": 1, "gate": 1}
+    est = power.estimate(p)
+    assert est["alpha"] == power.DEFAULT_ALPHA and est["total_mw"] > est["static_mw"] > 0
+    assert "TOTAL" in power.write_report(p, est)
+    (p.build / "report.json").write_text(json.dumps({
+        "utilization": {"ICESTORM_LC": {"used": 21, "available": 5280}},
+        "fmax": {"clk": {"achieved": 80.5, "constraint": 12.0}},
+        "critical_paths": [{"from": "a", "to": "b", "path": [{"delay": 1.5}, {"delay": 2.0}]}]}))
+    r = reports.load_pnr(p.build)
+    assert r["utilization"]["ICESTORM_LC"] == (21, 5280)
+    assert r["paths"][0]["delay_ns"] == 3.5 and reports.worst_slack_ok(r) is True
+
+
+def test_classify_asic_cells():
+    assert reports.classify("sky130_fd_sc_hd__dfxtp_1") == "ff"
+    assert reports.classify("sky130_fd_sc_hd__nand2_1") == "gate"
+    assert reports.classify("FDRE") == "ff" and reports.classify("CARRY4") == "carry"
+    assert reports.classify("RAMB36E1") == "ram" and reports.classify("DSP48E1") == "dsp"

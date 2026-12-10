@@ -1,0 +1,306 @@
+"""Flow engine: turns a project + step name into tool invocations and runs them.
+
+Each step's plan is a list whose items are either an argv list (argv[0] is a tool
+name resolved through tools.find) or a callable(log) for in-process work.
+The GUI and the CLI share this exact code path.
+"""
+import os
+import re
+import subprocess
+import time
+from pathlib import Path
+
+from . import devices, power, tools, vendor
+
+STEPS = {
+    "lint": "Lint / elaborate RTL",
+    "sim": "Behavioral simulation",
+    "rtl": "Elaborated netlist (schematic)",
+    "synth": "Synthesis",
+    "pnr": "Implementation (place & route)",
+    "bitstream": "Generate bitstream",
+    "program": "Program device",
+    "power": "Power estimate",
+    "vendor": "Run full flow in vendor tool",
+}
+BUILD_ALL = ["synth", "pnr", "bitstream"]
+
+
+class FlowError(Exception):
+    pass
+
+
+def _q(p):
+    return f'"{Path(p).as_posix()}"'
+
+
+def _hdl(proj, files, exts):
+    return [f for f in files if Path(f).suffix.lower() in exts]
+
+
+def _read_script(proj):
+    v = _hdl(proj, proj.sources, {".v", ".sv"})
+    vh = _hdl(proj, proj.sources, {".vhd", ".vhdl"})
+    if not v and not vh:
+        raise FlowError("no design sources in project")
+    defs = " ".join(f"-D{d}" for d in proj.defines)
+    lines = []
+    if v:
+        lines.append(f"read_verilog -sv {defs} -I. " + " ".join(_q(f) for f in v))
+    if vh:  # needs the yosys-ghdl plugin (bundled with OSS CAD Suite on Linux/macOS)
+        lines.append("plugin -i ghdl")
+        lines.append(f"ghdl --std=08 {' '.join(_q(f) for f in vh)} -e {proj.top}")
+    return lines
+
+
+def _ys(proj, name, lines):
+    proj.build.mkdir(parents=True, exist_ok=True)
+    p = proj.build / name
+    p.write_text("\n".join(lines) + "\n")
+    return ["yosys", "-l", f"build/{name[:-3]}.log", "-s", f"build/{name}"]
+
+
+def _cons(proj, *exts):
+    return [c for c in proj.constraints if Path(c).suffix.lower() in exts]
+
+
+def _sim_plan(proj):
+    tbs = proj.testbenches
+    files = proj.sources + tbs
+    tool = proj.sim_tool
+    if tool == "auto":
+        tool = "ghdl" if _hdl(proj, files, {".vhd", ".vhdl"}) else "iverilog"
+    vcd = proj.build / "sim.vcd"
+    if tool == "ghdl":
+        g = ["--std=08", "--workdir=build"]
+        return [["ghdl", "-a", *g, *files], ["ghdl", "-e", *g, proj.sim_top],
+                ["ghdl", "-r", *g, proj.sim_top, f"--vcd={vcd.as_posix()}"]]
+    if tool == "verilator":  # testbench must call $dumpfile/$dumpvars itself
+        obj = "build/obj_dir"
+        return [["verilator", "--binary", "--trace", "-Wno-fatal", "-j", "0", "--top-module", proj.sim_top,
+                 "-Mdir", obj, *files], [str(proj.build / "obj_dir" / f"V{proj.sim_top}")]]
+    # iverilog: inject a dump module unless the testbench already dumps somewhere
+    argv = ["iverilog", "-g2012", "-o", "build/sim.vvp", "-I.", *(f"-D{d}" for d in proj.defines),
+            "-s", proj.sim_top]
+    if not _dumpfile(proj):
+        dump = proj.build / "dobby_dump.v"
+        proj.build.mkdir(parents=True, exist_ok=True)
+        dump.write_text(f'module dobby_dump; initial begin $dumpfile("{vcd.as_posix()}"); '
+                        f"$dumpvars(0, {proj.sim_top}); end endmodule\n")
+        argv += ["-s", "dobby_dump", "build/dobby_dump.v"]
+    return [argv + files, ["vvp", "-n", "build/sim.vvp"]]
+
+
+def _dumpfile(proj):
+    for tb in proj.testbenches:
+        try:
+            m = re.search(r'\$dumpfile\s*\(\s*"([^"]+)"', proj.abs(tb).read_text(errors="replace"))
+        except OSError:
+            continue
+        if m:
+            return m.group(1)
+    return None
+
+
+def vcd_path(proj):
+    d = _dumpfile(proj)
+    return proj.abs(d) if d else proj.build / "sim.vcd"
+
+
+def _synth_plan(proj):
+    fam = devices.family(proj.family)
+    top = proj.top
+    lines = _read_script(proj) + [f"hierarchy -check -top {top}"]
+    if fam["synth"] == "asic":
+        lib = proj.abs(proj.liberty) if proj.liberty else None
+        lines.append(f"synth -top {top} -flatten")
+        if lib:
+            lines += [f"dfflibmap -liberty {_q(lib)}", f"abc -liberty {_q(lib)}", "opt_clean",
+                      f"tee -q -o build/stat.json stat -json -liberty {_q(lib)}"]
+        else:
+            lines += ["abc -g cmos2", "opt_clean", "tee -q -o build/stat.json stat -json -tech cmos"]
+    else:
+        cmd = fam["synth"]
+        if proj.family == "Gowin":
+            gf = devices.gowin_family(proj.part).lower()
+            cmd += " -family " + ("gw5a" if gf.startswith("gw5") else "gw2a" if gf.startswith("gw2") else "gw1n")
+        lines += [f"{cmd} -top {top}", "tee -q -o build/stat.json stat -json"]
+    lines += [f"write_json build/{top}.json", f"write_verilog -noattr build/{top}_netlist.v",
+              "tee -q -o build/utilization.rpt stat"]
+    return [_ys(proj, "synth.ys", lines)]
+
+
+def _pnr_plan(proj):
+    fam = devices.family(proj.family)
+    pnr, top, f = fam.get("pnr"), proj.top, f"{proj.freq_mhz:g}"
+    if not pnr:
+        raise FlowError(f"{proj.family} has no open-source place & route; use the 'vendor' step "
+                        f"({fam.get('vendor_tool') or 'no vendor bridge'})")
+    js, rep = f"build/{top}.json", "build/report.json"
+    common = ["--json", js, "--report", rep, "--freq", f, "-l", "build/pnr.log"]
+    if pnr == "ice40":
+        c = _cons(proj, ".pcf")
+        return [["nextpnr-ice40", f"--{proj.part}", "--package", proj.package, *common,
+                 "--asc", f"build/{top}.asc", *(["--pcf", c[0]] if c else ["--pcf-allow-unconstrained"])]]
+    if pnr == "ecp5":
+        c = _cons(proj, ".lpf")
+        return [["nextpnr-ecp5", f"--{proj.part}", "--package", proj.package, *common,
+                 "--textcfg", f"build/{top}.config", *(["--lpf", c[0]] if c else ["--lpf-allow-unconstrained"])]]
+    if pnr == "nexus":
+        c = _cons(proj, ".pdc")
+        return [["nextpnr-nexus", "--device", proj.part, *common, "--fasm", f"build/{top}.fasm",
+                 *(["--pdc", c[0]] if c else [])]]
+    if pnr == "gowin":
+        c = _cons(proj, ".cst")
+        return [["nextpnr-himbaechel", "--device", proj.part,
+                 "--vopt", f"family={devices.gowin_family(proj.part)}", *common, "--write", f"build/{top}_pnr.json",
+                 *(["--vopt", f"cst={c[0]}"] if c else [])]]
+    raise FlowError(f"unsupported pnr backend {pnr}")
+
+
+def bitstream_path(proj):
+    pnr, top = devices.family(proj.family).get("pnr"), proj.top
+    ext = {"ice40": "bin", "ecp5": "bit", "nexus": "bit", "gowin": "fs"}.get(pnr)
+    if proj.kind == "vendor":
+        tool = devices.family(proj.family).get("vendor_tool")
+        ext = {"vivado": "bit", "quartus": "sof", "gowin": "fs"}.get(tool, "bit")
+        return proj.build / tool / f"{top}.{ext}"
+    return proj.build / f"{top}.{ext}" if ext else None
+
+
+def _bit_plan(proj):
+    pnr, top = devices.family(proj.family).get("pnr"), proj.top
+    if not pnr:
+        raise FlowError("bitstream generation needs an open-flow family (vendor families: use the 'vendor' step)")
+    out = f"build/{top}.{bitstream_path(proj).suffix[1:]}"
+    if pnr == "ice40":
+        return [["icepack", f"build/{top}.asc", out]]
+    if pnr == "ecp5":
+        return [["ecppack", "--compress", f"build/{top}.config", out]]
+    if pnr == "nexus":
+        return [["prjoxide", "pack", f"build/{top}.fasm", out]]
+    return [["gowin_pack", "-d", devices.gowin_family(proj.part), "-o", out, f"build/{top}_pnr.json"]]
+
+
+def _program_plan(proj):
+    bit = bitstream_path(proj)
+    if not bit or not bit.exists():
+        raise FlowError("no bitstream yet — run 'bitstream' first")
+    return [["openFPGALoader", *(["-b", proj.board] if proj.board else []), str(bit)]]
+
+
+def _power_plan(proj):
+    def run(log):
+        try:
+            log(power.write_report(proj, power.estimate(proj)))
+        except RuntimeError as e:
+            raise FlowError(str(e)) from None
+    return [run]
+
+
+def _lint_plan(proj):
+    v = _hdl(proj, proj.sources, {".v", ".sv"})
+    vb = tools.find("verilator_bin") or tools.find("verilator")
+    if v and vb:
+        return [[vb, "--lint-only", "-Wall", "-Wno-DECLFILENAME", "-Wno-UNUSEDSIGNAL", "-Wno-UNUSEDPARAM",
+                 "--top-module", proj.top, "-I.", *v]]
+    return [_ys(proj, "lint.ys", _read_script(proj) + [f"hierarchy -check -top {proj.top}", "proc", "check"])]
+
+
+def plan(proj, step):
+    if step == "lint":
+        return _lint_plan(proj)
+    if step == "sim":
+        if not proj.testbenches:
+            raise FlowError("no simulation sources (testbench) in project")
+        return _sim_plan(proj)
+    if step == "rtl":
+        return [_ys(proj, "rtl.ys", _read_script(proj) + [f"hierarchy -check -top {proj.top}",
+                                                          f"prep -top {proj.top}", "write_json build/rtl.json"])]
+    if step == "synth":
+        return _synth_plan(proj)
+    if step == "pnr":
+        return _pnr_plan(proj)
+    if step == "bitstream":
+        return _bit_plan(proj)
+    if step == "program":
+        return _program_plan(proj)
+    if step == "power":
+        return _power_plan(proj)
+    if step == "vendor":
+        return [vendor.command(proj)]
+    raise FlowError(f"unknown step {step!r}; steps: {', '.join(STEPS)}")
+
+
+def steps_for(proj, step):
+    """Expand 'build' into the steps the project's flow kind supports."""
+    if step != "build":
+        return [step]
+    return {"open": BUILD_ALL, "vendor": ["vendor"], "asic": ["synth", "power"]}.get(proj.kind, ["synth"])
+
+
+class Runner:
+    """Runs steps sequentially; cancel() is safe to call from another thread."""
+
+    def __init__(self, proj, log=print):
+        self.proj, self.log = proj, log
+        self.proc = None
+        self.cancelled = False
+
+    def cancel(self):
+        self.cancelled = True
+        if self.proc and self.proc.poll() is None:
+            self.proc.kill()
+
+    def exec(self, argv, env=None):
+        """Run one tool, streaming its output to the log. Raises FlowError on failure."""
+        exe = argv[0] if os.path.isabs(argv[0]) else tools.find(argv[0])
+        if not exe or not os.path.exists(exe):
+            raise FlowError(f"'{argv[0]}' not found. Install OSS CAD Suite (or the vendor tool) and "
+                            f"add it under Tools > Settings > Tool directories.")
+        self.log("$ " + " ".join(argv))
+        flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        self.proc = subprocess.Popen([exe, *argv[1:]], cwd=self.proj.dir, env=env or tools.env(), text=True,
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     stdin=subprocess.DEVNULL, errors="replace", creationflags=flags)
+        for line in self.proc.stdout:
+            self.log(line.rstrip("\n"))
+        rc = self.proc.wait()
+        if self.cancelled:
+            raise FlowError("cancelled")
+        if rc:
+            raise FlowError(f"{Path(exe).name} exited with code {rc}")
+
+    def run_command(self, argv):
+        """Console entry point: run an arbitrary tool in the project directory."""
+        try:
+            self.exec(argv)
+            return True
+        except FlowError as e:
+            self.log(f"ERROR: {e}")
+            return False
+        finally:
+            self.proc = None
+
+    def run(self, steps):
+        env = tools.env()
+        for step in [s for st in steps for s in steps_for(self.proj, st)]:
+            t0 = time.time()
+            self.log(f"===== {STEPS.get(step, step)} [{step}] =====")
+            try:
+                items = plan(self.proj, step)
+                for item in items:
+                    if self.cancelled:
+                        raise FlowError("cancelled")
+                    if callable(item):
+                        item(self.log)
+                        continue
+                    self.exec(item, env)
+            except FlowError as e:
+                self.log(f"ERROR: [{step}] {e}")
+                self.log(f"===== {step} FAILED =====")
+                return False
+            finally:
+                self.proc = None
+            self.log(f"===== {step} completed in {time.time() - t0:.1f}s =====")
+        return True

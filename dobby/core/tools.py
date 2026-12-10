@@ -1,0 +1,126 @@
+"""Locate EDA executables (OSS CAD Suite, vendor tools) and build the subprocess environment."""
+import glob
+import json
+import os
+import shutil
+import sys
+from functools import lru_cache
+from pathlib import Path
+
+CONFIG = Path(os.environ.get("DOBBY_CONFIG", Path.home() / ".dobby" / "config.json"))
+
+OPEN_TOOLS = ["yosys", "iverilog", "vvp", "verilator_bin", "ghdl", "nextpnr-ice40", "nextpnr-ecp5",
+              "nextpnr-nexus", "nextpnr-himbaechel", "icepack", "ecppack", "prjoxide", "gowin_pack",
+              "openFPGALoader", "sta", "openroad", "gtkwave"]
+VENDOR_TOOLS = {"vivado": "AMD Vivado", "quartus_sh": "Intel Quartus", "radiantc": "Lattice Radiant",
+                "gw_sh": "Gowin EDA", "libero": "Microchip Libero"}
+
+_VENDOR_GLOBS = [
+    "C:/Xilinx/Vivado/*/bin", "C:/AMD/Vivado/*/bin", "C:/AMDDesignTools/*/Vivado/bin", "C:/Xilinx/*/Vivado/bin",
+    "/tools/Xilinx/Vivado/*/bin", "/opt/Xilinx/Vivado/*/bin", "/tools/Xilinx/*/Vivado/bin", "/opt/Xilinx/*/Vivado/bin",
+    "C:/intelFPGA*/*/quartus/bin64", "C:/altera*/*/quartus/bin64", "~/intelFPGA*/*/quartus/bin",
+    "/opt/intelFPGA*/*/quartus/bin", "~/altera*/*/quartus/bin",
+    "C:/lscc/radiant/*/bin/nt64", "/usr/local/lscc/radiant/*/bin/lin64", "~/lscc/radiant/*/bin/lin64",
+    "C:/Gowin/*/IDE/bin", "~/Gowin/*/IDE/bin", "/opt/gowin/IDE/bin",
+    "C:/Microchip/Libero_SoC_*/Designer/bin", "/usr/local/microchip/Libero_SoC_*/Libero/bin",
+]
+
+
+def load_config():
+    try:
+        return json.loads(CONFIG.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_config(cfg):
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG.write_text(json.dumps(cfg, indent=2))
+    search_dirs.cache_clear()
+
+
+def _suite_dirs(root):
+    """bin + lib of an OSS CAD Suite install (Windows needs lib on PATH for DLLs)."""
+    return [d for d in (root / "bin", root / "lib") if d.is_dir()]
+
+
+@lru_cache(maxsize=1)
+def search_dirs():
+    dirs = []
+    extra = load_config().get("tool_dirs", []) + os.environ.get("DOBBY_TOOLS", "").split(os.pathsep)
+    for d in filter(None, extra):
+        p = Path(d).expanduser()
+        dirs += _suite_dirs(p) if (p / "bin").is_dir() else [p]
+    # oss-cad-suite unpacked next to the app, in ~/.dobby, or in common install places
+    here = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve()
+    for base in [*here.parents[:4], Path.home() / ".dobby", Path.home(), Path("/opt"), Path("C:/")]:
+        for name in ("oss-cad-suite", "tools/oss-cad-suite"):
+            dirs += _suite_dirs(base / name)
+    for g in _VENDOR_GLOBS:
+        dirs += [Path(p) for p in sorted(glob.glob(os.path.expanduser(g)), reverse=True)]  # newest version first
+    seen, out = set(), []
+    for d in dirs:
+        if d.is_dir() and str(d) not in seen:
+            seen.add(str(d))
+            out.append(str(d))
+    return tuple(out)
+
+
+def env():
+    e = dict(os.environ)
+    e["PATH"] = os.pathsep.join([*search_dirs(), e.get("PATH", "")])
+    return e
+
+
+def find(name):
+    return shutil.which(name, path=env()["PATH"])
+
+
+def report():
+    """[(tool, path or None)] for the toolchain check dialog / `dobby tools`."""
+    return [(t, find(t)) for t in OPEN_TOOLS] + [(f"{t} ({label})", find(t)) for t, label in VENDOR_TOOLS.items()]
+
+
+SUITE_API = "https://api.github.com/repos/YosysHQ/oss-cad-suite-build/releases/latest"
+SUITE_HOME = Path.home() / ".dobby"
+
+
+def suite_asset_name():
+    import platform
+    m = platform.machine().lower()
+    arch = "arm64" if m in ("arm64", "aarch64") else "x64"
+    osname = {"win32": "windows", "darwin": "darwin"}.get(sys.platform, "linux")
+    return f"oss-cad-suite-{osname}-{arch}"
+
+
+def install_oss_cad_suite(log=print, dest=SUITE_HOME):
+    """Download + unpack the latest OSS CAD Suite into ~/.dobby/oss-cad-suite (auto-detected afterwards)."""
+    import tarfile
+    import urllib.request
+    req = urllib.request.Request(SUITE_API, headers={"User-Agent": "dobby-eda", "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        rel = json.load(r)
+    want = suite_asset_name()
+    asset = next((a for a in rel["assets"] if a["name"].startswith(want) and a["name"].endswith(".tgz")), None)
+    if not asset:
+        raise RuntimeError(f"no OSS CAD Suite build named {want}* in release {rel.get('tag_name')}")
+    dest.mkdir(parents=True, exist_ok=True)
+    tgz = dest / asset["name"]
+    log(f"Downloading {asset['name']} ({asset['size'] // 2**20} MB) …")
+    with urllib.request.urlopen(asset["browser_download_url"], timeout=60) as r, open(tgz, "wb") as f:
+        done, step = 0, max(1, asset["size"] // 20)
+        while chunk := r.read(1 << 20):
+            f.write(chunk)
+            if (done + len(chunk)) // step != done // step:
+                log(f"  {100 * (done + len(chunk)) // asset['size']}%")
+            done += len(chunk)
+    log("Unpacking …")
+    with tarfile.open(tgz) as t:
+        if hasattr(tarfile, "data_filter"):
+            t.extractall(dest, filter="data")  # refuses absolute paths / escapes outside dest
+        else:
+            t.extractall(dest)
+    tgz.unlink()
+    search_dirs.cache_clear()
+    log(f"Installed to {dest / 'oss-cad-suite'}  (yosys: {find('yosys')})")
+    return dest / "oss-cad-suite"

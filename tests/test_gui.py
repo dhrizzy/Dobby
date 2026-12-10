@@ -1,0 +1,97 @@
+"""GUI smoke tests, run headless (QT_QPA_PLATFORM=offscreen)."""
+import os
+import time
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ["DOBBY_CONFIG"] = os.path.join(os.path.dirname(__file__), "..", "build", "test-config.json")
+QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+
+from conftest import need  # noqa: E402
+from dobby.core import flow, project  # noqa: E402
+from dobby.gui import theme  # noqa: E402
+from dobby.gui.editor import EditorPane  # noqa: E402
+from dobby.gui.main_window import MainWindow  # noqa: E402
+from dobby.gui.schematic import SchematicPanel  # noqa: E402
+from dobby.gui.waveform import WaveformPanel  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def app():
+    a = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    theme.apply(a)
+    return a
+
+
+@pytest.fixture
+def win(app, tmp_path):
+    w = MainWindow()
+    p = project.create(tmp_path / "gui", "gui", "iCE40")
+    w.open_project(p.path)
+    w.show()
+    yield w
+    for e in w._editors():
+        e.editor.document().setModified(False)
+    w.close()
+
+
+def wait(app, w, timeout=120):
+    t = time.time()
+    while (w._thread or w._lines) and time.time() - t < timeout:
+        app.processEvents()
+        w._drain()
+        time.sleep(0.01)
+    return w._ok
+
+
+def test_window_and_editor(app, win):
+    assert win.src.topLevelItemCount() == 3
+    ed = win.open_any(win.project.abs("rtl/top.v"))
+    assert isinstance(ed, EditorPane) and "module top" in ed.editor.toPlainText()
+    ed.editor.insertPlainText("// edit\n")
+    assert win.tabs.tabText(win.tabs.currentIndex()).endswith("*")
+    win.save_current()
+    assert "// edit" in win.project.abs("rtl/top.v").read_text()
+    assert not ed.editor.dirty
+    ed.editor.goto_line(3)
+    assert ed.editor.textCursor().blockNumber() == 2
+    assert "Status" in win.summary.toHtml()
+    win.device_catalogue()
+    win.grab()
+
+
+@need("iverilog", "vvp", "yosys")
+def test_gui_runs_flow_and_opens_viewers(app, win):
+    win.run(["sim"], win._after_sim)
+    assert wait(app, win) is True
+    i = win._find_tab(str(flow.vcd_path(win.project).resolve()))
+    assert i >= 0
+    wave = win.tabs.widget(i)
+    assert isinstance(wave, WaveformPanel) and wave.view.traces
+    wave.view.cursor = 100
+    wave.view.zoom(0.5)
+    wave.view.edge(1)
+    wave.add_all()
+    wave.grab()  # paints every trace
+    win.run(["rtl"], lambda: win.open_schematic(win.project.build / "rtl.json"))
+    assert wait(app, win) is True
+    sch = win.tabs.currentWidget()
+    assert isinstance(sch, SchematicPanel) and sch.items
+    sch.grab()
+    win.run(["synth", "power"])
+    assert wait(app, win) is True
+    assert "Power (estimate)" in win.summary.toHtml()
+
+
+def test_failed_step_reports_message(app, win):
+    win.project.abs("rtl/top.v").write_text("module top(input clk; endmodule\n")
+    win.run(["rtl"])
+    assert wait(app, win) is False
+    assert win.msgs.topLevelItemCount() >= 1
+
+
+def test_console_unknown_tool(app, win):
+    win.console.setText("definitely-not-a-tool --x")
+    win._console()
+    assert wait(app, win) is False
