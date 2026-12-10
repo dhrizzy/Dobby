@@ -56,7 +56,12 @@ def search_dirs():
     for base in [*here.parents[:4], Path.home() / ".dobby", Path.home(), Path("/opt"), Path("C:/")]:
         for name in ("oss-cad-suite", "tools/oss-cad-suite"):
             dirs += _suite_dirs(base / name)
-    for g in _VENDOR_GLOBS:
+    globs = list(_VENDOR_GLOBS)
+    if os.name == "nt":  # optional vendor tools are often on a data drive, e.g. D:/Vivado/2026.1/Vivado/bin
+        drives = [f"{c}:" for c in "CDEFGHIJ" if os.path.exists(f"{c}:/")]
+        globs += [f"{d}/{g}" for d in drives for g in ("Vivado/*/Vivado/bin", "Xilinx/Vivado/*/bin",
+                                                       "Xilinx/*/Vivado/bin", "AMDDesignTools/*/Vivado/bin")]
+    for g in globs:
         dirs += [Path(p) for p in sorted(glob.glob(os.path.expanduser(g)), reverse=True)]  # newest version first
     seen, out = set(), []
     for d in dirs:

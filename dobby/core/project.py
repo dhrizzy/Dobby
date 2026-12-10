@@ -112,43 +112,98 @@ module tb;
 endmodule
 """
 
-# Pin-outs for a well-known board of each default part (iCEBreaker, ULX3S, Tang Nano 9K, Arty A7-35).
-CONSTRAINTS = {
-    "iCE40": ("pins.pcf", "# iCEBreaker\nset_io clk 35\nset_io led 11\n"),
-    "ECP5": ("pins.lpf", '# ULX3S\nLOCATE COMP "clk" SITE "G2";\nIOBUF PORT "clk" IO_TYPE=LVCMOS33;\n'
-                         'FREQUENCY PORT "clk" 25 MHZ;\nLOCATE COMP "led" SITE "B2";\nIOBUF PORT "led" IO_TYPE=LVCMOS33;\n'),
-    "Nexus": ("pins.pdc", "# CrossLink-NX Evaluation Board\nldc_set_location -site {L13} [get_ports clk]\n"
-                          "ldc_set_location -site {E17} [get_ports led]\n"),
-    "Gowin": ("pins.cst", '// Tang Nano 9K\nIO_LOC "clk" 52;\nIO_PORT "clk" IO_TYPE=LVCMOS33;\n'
-                          'IO_LOC "led" 10;\nIO_PORT "led" IO_TYPE=LVCMOS18;\n'),
-    "Artix-7": ("pins.xdc", "# Arty A7-35\nset_property -dict {PACKAGE_PIN E3 IOSTANDARD LVCMOS33} [get_ports clk]\n"
-                            "create_clock -period 10.000 -name clk [get_ports clk]\n"
-                            "set_property -dict {PACKAGE_PIN H5 IOSTANDARD LVCMOS33} [get_ports led]\n"),
+BLINKY_DIFF = """// Blinky for boards with a differential system clock: binary counter on 8 LEDs.
+module top #(parameter WIDTH = 27) (
+    input  wire       clk_p,
+    input  wire       clk_n,
+    output wire [7:0] led
+);
+    wire clk;
+`ifdef SYNTHESIS
+    IBUFDS clk_ibuf (.I(clk_p), .IB(clk_n), .O(clk));
+`else
+    assign clk = clk_p;  // behavioural simulation: no vendor primitive models needed
+`endif
+    reg [WIDTH-1:0] count = 0;
+    always @(posedge clk) count <= count + 1'b1;
+    assign led = count[WIDTH-1 -: 8];
+endmodule
+"""
+
+TB_DIFF = """`timescale 1ns/1ps
+module tb;
+    reg clk = 0;
+    wire [7:0] led;
+    always #4 clk = ~clk;
+    top #(.WIDTH(10)) dut (.clk_p(clk), .clk_n(~clk), .led(led));
+    initial begin
+        #20000;
+        $display("led = %b, sim done at %0t", led, $time);
+        $finish;
+    end
+endmodule
+"""
+
+_ZCU102_LEDS = ["AG14", "AF13", "AE13", "AJ14", "AJ15", "AH13", "AH14", "AL12"]  # GPIO_LED_0..7 (public schematic)
+
+# Board presets: device + pin-out (+ RTL when the board needs a different top, e.g. a differential clock).
+# `loader` is the openFPGALoader board name.
+BOARDS = {
+    "icebreaker": dict(family="iCE40", part="up5k", package="sg48", freq=12.0, loader="icebreaker",
+                       cons=("pins.pcf", "# iCEBreaker\nset_io clk 35\nset_io led 11\n")),
+    "ulx3s": dict(family="ECP5", part="25k", package="CABGA381", freq=25.0, loader="ulx3s",
+                  cons=("pins.lpf", '# ULX3S\nLOCATE COMP "clk" SITE "G2";\nIOBUF PORT "clk" IO_TYPE=LVCMOS33;\n'
+                        'FREQUENCY PORT "clk" 25 MHZ;\nLOCATE COMP "led" SITE "B2";\n'
+                        'IOBUF PORT "led" IO_TYPE=LVCMOS33;\n')),
+    "crosslink-nx-evn": dict(family="Nexus", part="LIFCL-40-9BG400C", package="", freq=12.0, loader="",
+                             cons=("pins.pdc", "# CrossLink-NX Evaluation Board\n"
+                                   "ldc_set_location -site {L13} [get_ports clk]\n"
+                                   "ldc_set_location -site {E17} [get_ports led]\n")),
+    "tangnano9k": dict(family="Gowin", part="GW1NR-LV9QN88PC6/I5", package="", freq=27.0, loader="tangnano9k",
+                       cons=("pins.cst", '// Tang Nano 9K\nIO_LOC "clk" 52;\nIO_PORT "clk" IO_TYPE=LVCMOS33;\n'
+                             'IO_LOC "led" 10;\nIO_PORT "led" IO_TYPE=LVCMOS18;\n')),
+    "arty-a7-35": dict(family="Artix-7", part="xc7a35ticsg324-1L", package="", freq=100.0, loader="arty_a7_35t",
+                       cons=("pins.xdc", "# Arty A7-35\n"
+                             "set_property -dict {PACKAGE_PIN E3 IOSTANDARD LVCMOS33} [get_ports clk]\n"
+                             "create_clock -period 10.000 -name clk [get_ports clk]\n"
+                             "set_property -dict {PACKAGE_PIN H5 IOSTANDARD LVCMOS33} [get_ports led]\n")),
+    "zcu102": dict(family="Zynq UltraScale+", part="xczu9eg-ffvb1156-2-e", package="", freq=125.0, loader="",
+                   rtl=BLINKY_DIFF, tb=TB_DIFF,
+                   cons=("pins.xdc", "# ZCU102: 125 MHz LVDS system clock, GPIO_LED_0..7\n"
+                         "set_property -dict {PACKAGE_PIN G21 IOSTANDARD LVDS_25} [get_ports clk_p]\n"
+                         "set_property -dict {PACKAGE_PIN F21 IOSTANDARD LVDS_25} [get_ports clk_n]\n"
+                         "create_clock -period 8.000 -name clk_125 [get_ports clk_p]\n" +
+                         "".join(f"set_property -dict {{PACKAGE_PIN {pin} IOSTANDARD LVCMOS33}} "
+                                 f"[get_ports {{led[{i}]}}]\n" for i, pin in enumerate(_ZCU102_LEDS)))),
 }
+FAMILY_BOARD = {b["family"]: name for name, b in BOARDS.items()}  # default board per family
+CONSTRAINTS = {fam: BOARDS[name]["cons"] for fam, name in FAMILY_BOARD.items()}
 
 
-def create(directory, name, family="iCE40", part=None, package=None, template=True):
+def create(directory, name, family="iCE40", part=None, package=None, template=True, board=None):
     d = Path(directory)
     d.mkdir(parents=True, exist_ok=True)
+    b = BOARDS[board] if board else None
+    if b:
+        family, part, package = b["family"], b["part"], b["package"]
     fam = devices.family(family)
     part = part or next(iter(fam["parts"]))
     package = package if package is not None else fam["parts"].get(part, [""])[0]
     p = Project(path=(d / f"{name}.dobby").resolve(), name=name, family=family, part=part, package=package)
-    if family == "Gowin":
-        p.freq_mhz = 27.0
-    elif family == "ECP5":
-        p.freq_mhz = 25.0
+    if not b and FAMILY_BOARD.get(family) and part == BOARDS[FAMILY_BOARD[family]]["part"]:
+        b = BOARDS[FAMILY_BOARD[family]]  # default part: use its well-known board's pin-out
+    if b:
+        p.freq_mhz, p.board = b["freq"], b["loader"]
     elif fam.get("vendor_tool") or family == "ASIC":
         p.freq_mhz = 100.0
     if template:
         (d / "rtl").mkdir(exist_ok=True)
         (d / "sim").mkdir(exist_ok=True)
-        (d / "rtl" / "top.v").write_text(BLINKY)
-        (d / "sim" / "tb.v").write_text(TB)
+        (d / "rtl" / "top.v").write_text(b.get("rtl", BLINKY) if b else BLINKY)
+        (d / "sim" / "tb.v").write_text(b.get("tb", TB) if b else TB)
         p.sources, p.testbenches = ["rtl/top.v"], ["sim/tb.v"]
-        fname, text = CONSTRAINTS.get(family, (f"timing{fam['cons']}",
-                                               "create_clock -period 10.0 [get_ports clk]\n"
-                                               if fam["cons"] in (".sdc", ".xdc") else ""))
+        fname, text = b["cons"] if b else (f"timing{fam['cons']}", "create_clock -period 10.0 [get_ports clk]\n"
+                                            if fam["cons"] in (".sdc", ".xdc") else "")
         if text:
             (d / "constraints").mkdir(exist_ok=True)
             (d / "constraints" / fname).write_text(text)

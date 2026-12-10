@@ -69,3 +69,12 @@ def test_classify_asic_cells():
     assert reports.classify("sky130_fd_sc_hd__nand2_1") == "gate"
     assert reports.classify("FDRE") == "ff" and reports.classify("CARRY4") == "carry"
     assert reports.classify("RAMB36E1") == "ram" and reports.classify("DSP48E1") == "dsp"
+
+
+def test_board_presets(tmp_path):
+    for name, b in project.BOARDS.items():
+        p = project.create(tmp_path / name, name, board=name)
+        assert (p.family, p.part) == (b["family"], b["part"])
+        assert p.constraints and p.abs(p.constraints[0]).read_text() == b["cons"][1]
+    z = project.Project.load(tmp_path / "zcu102" / "zcu102.dobby")
+    assert "IBUFDS" in z.abs("rtl/top.v").read_text() and z.freq_mhz == 125.0

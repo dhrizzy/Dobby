@@ -1,5 +1,5 @@
 """dobby [project.dobby|file.vcd]      open the GUI
-dobby new DIR [--family F --part P --package K --name N]
+dobby new DIR [--board B | --family F --part P --package K] [--name N]
 dobby run PROJECT STEP [STEP...]      steps: lint sim rtl synth pnr bitstream program power vendor build
 dobby tools | dobby devices | dobby install-tools   (downloads OSS CAD Suite to ~/.dobby)"""
 import argparse
@@ -28,6 +28,7 @@ def main(argv=None):
     n.add_argument("--family", default="iCE40", choices=list(devices.FAMILIES))
     n.add_argument("--part")
     n.add_argument("--package")
+    n.add_argument("--board", choices=list(project.BOARDS), help="board preset (sets family, part and pins)")
     r = sub.add_parser("run")
     r.add_argument("project")
     r.add_argument("steps", nargs="+", choices=[*flow.STEPS, "build"])
@@ -38,7 +39,7 @@ def main(argv=None):
 
     if a.cmd == "new":
         from pathlib import Path
-        p = project.create(a.dir, a.name or Path(a.dir).resolve().name, a.family, a.part, a.package)
+        p = project.create(a.dir, a.name or Path(a.dir).resolve().name, a.family, a.part, a.package, board=a.board)
         print(f"created {p.path}")
     elif a.cmd == "run":
         return 0 if flow.Runner(project.Project.load(a.project)).run(a.steps) else 1
