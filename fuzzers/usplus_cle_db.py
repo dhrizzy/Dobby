@@ -36,8 +36,15 @@ def main(device, *works):
     model = {"slice_x": {str(k): v for k, v in sorted(slice_x.items())},
              "far_col": {str(g): f for g, f in zip(gridcols, clecols)}, "geometry": geo, "luts": {}}
     luts = model["luts"]
-    samples = []
+    samples, ff_samples = [], []
     for w in works:
+        if (Path(w) / "ff_result.json").exists():
+            res = json.loads((Path(w) / "ff_result.json").read_text())
+            found = {int(k): v for k, v in res["found"].items()}
+            for j, nm in enumerate(res["names"]):
+                i_s, bel = nm[1:].split("_")
+                ff_samples.append((res["sample"][int(i_s)]["site"], bel, found.get(j)))
+            continue
         res = json.loads((Path(w) / "lut_result.json").read_text())
         found = {int(k): v for k, v in res["found"].items()}
         for j, nm in enumerate(res["names"]):
@@ -58,6 +65,17 @@ def main(device, *works):
                 minor -= cm[fc - 1]  # store as negative: counted back from the end of the previous column
             pat.append([dcol, minor, wd * 32 + bit - base, pol])
         luts.setdefault(tt, {}).setdefault(bel, pat)
+    model["ffs"] = ffs = {}
+    for site, bel, loc in ff_samples:
+        if not loc:
+            continue
+        x, y = map(int, re.match(r"SLICE_X(\d+)Y(\d+)", site).groups())
+        fc, base = cle.anchor(model, cm, x, y)
+        a, wd, bit, pol = loc
+        dcol, minor = ((a >> 8) & 0x3FF) - fc, a & 0xFF
+        if dcol == -1:
+            minor -= cm[fc - 1]
+        ffs.setdefault(slice_x[x][1], {}).setdefault(bel, [dcol, minor, wd * 32 + bit - base, pol])
     db["cle"] = model
     # every learned bit must be predicted exactly by the generalized model
     bad = 0
@@ -65,6 +83,9 @@ def main(device, *works):
         if all(locs):
             pred = cle.lut_bits(db, site, bel)
             bad += sum(tuple(p) != tuple(l) for p, l in zip(pred, locs))
+    for site, bel, loc in ff_samples:
+        if loc:
+            bad += tuple(cle.ff_bit(db, site, bel)) != tuple(loc)
     if bad:
         sys.exit(f"generalized model mispredicts {bad} learned bits; database not written")
     db_path.write_text(json.dumps(db, indent=1))

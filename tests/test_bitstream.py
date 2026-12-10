@@ -97,3 +97,23 @@ def test_cle_lut_model():
             cle.set_lut(dev, fr, site, bel, v)
         assert len(positions) == 512  # 8 LUTs x 64 bits, all distinct
         assert all(cle.get_lut(dev, fr, site, bel) == v for bel, v in inits.items())
+
+
+def test_cle_ff_model():
+    from dobby.bitstream import cle
+    dev = frames.Device("xczu9eg")
+    rng = random.Random(9)
+    xs = sorted(map(int, dev.db["cle"]["slice_x"]))
+    for _ in range(20):
+        site = f"SLICE_X{rng.choice(xs)}Y{rng.randrange(420)}"
+        fr, vals = {}, {}
+        lut_pos = {(a, w, b) for bel in "ABCDEFGH" for a, w, b, _ in cle.lut_bits(dev.db, site, bel)}
+        ff_pos = set()
+        for l in "ABCDEFGH":
+            for s in ("", "2"):
+                bel = f"{l}FF{s}"
+                vals[bel] = rng.getrandbits(1)
+                cle.set_ff_init(dev, fr, site, bel, vals[bel])
+                ff_pos.add(cle.ff_bit(dev.db, site, bel)[:3])
+        assert len(ff_pos) == 16 and not ff_pos & lut_pos  # 16 distinct bits, none shared with LUT contents
+        assert all(cle.get_ff_init(dev, fr, site, b) == v for b, v in vals.items())

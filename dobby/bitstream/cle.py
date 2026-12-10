@@ -34,6 +34,35 @@ def lut_bits(db, site, bel):
     return out
 
 
+def _place(db, site, rel):
+    model, cm = db["cle"], db["rows"][0]["column_minors"]
+    x, y = map(int, re.match(r"SLICE_X(\d+)Y(\d+)$", site).groups())
+    fc, base = anchor(model, cm, x, y)
+    row_base = next(r["base"] for r in db["rows"] if r["base"] >> 24 == 0 and (r["base"] >> 18) & 0x3F == y // 60)
+    dcol, minor, off, pol = rel
+    col = fc + dcol
+    if minor < 0:
+        minor += cm[col]
+    return row_base | (col << 8) | minor, (base + off) // 32, (base + off) % 32, pol
+
+
+def ff_bit(db, site, bel):
+    """(FAR, word, bit, polarity) of the INIT bit of flip-flop `bel` (AFF, AFF2 ... HFF2) in `site`."""
+    x = re.match(r"SLICE_X(\d+)Y", site).group(1)
+    tt = db["cle"]["slice_x"][x][1]
+    return _place(db, site, db["cle"]["ffs"][tt][bel.upper()])
+
+
+def set_ff_init(dev: Device, frames, site, bel, value):
+    a, wd, bit, pol = ff_bit(dev.db, site, bel)
+    dev.set_bit(frames, a, wd, bit, (value & 1) ^ pol)
+
+
+def get_ff_init(dev: Device, frames, site, bel):
+    a, wd, bit, pol = ff_bit(dev.db, site, bel)
+    return Device.get_bit(frames, a, wd, bit) ^ pol
+
+
 def set_lut(dev: Device, frames, site, bel, init):
     """Write a 64-bit LUT INIT value into `frames` (as produced by Device.read_frames)."""
     for b, (a, wd, bit, pol) in enumerate(lut_bits(dev.db, site, bel)):

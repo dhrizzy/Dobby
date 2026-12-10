@@ -100,11 +100,11 @@ def write_bitstreams(exe, names, work, k_bits, extra_random=1):
     return designs
 
 
-def decode(dev, work, names, designs, k_bits):
+def decode(dev, work, names, designs, k_bits, n_items=None):
     load = lambda tag: dev.read_frames(Bitstream.load(work / "bits" / f"{tag}.bit"))
     base = load("zero")
     ks = [load(f"k{k}") for k in range(k_bits)]
-    n_items = len(names) * 64
+    n_items = n_items or len(names) * 64
     found = {}
     for a in base:
         fb = base[a]
