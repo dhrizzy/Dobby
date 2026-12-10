@@ -15,6 +15,8 @@ from . import devices, power, tools, vendor
 STEPS = {
     "lint": "Lint / elaborate RTL",
     "sim": "Behavioral simulation",
+    "postsim": "Post-synthesis (gate-level) simulation",
+    "formal": "Formal verification (SymbiYosys)",
     "rtl": "Elaborated netlist (schematic)",
     "synth": "Synthesis",
     "pnr": "Implementation (place & route)",
@@ -100,6 +102,64 @@ def _dumpfile(proj):
         if m:
             return m.group(1)
     return None
+
+
+# Yosys primitive simulation models per synthesis family
+_SIM_LIBS = {"synth_ice40": ["ice40/cells_sim.v"], "synth_ecp5": ["ecp5/cells_sim.v"],
+             "synth_nexus": ["nexus/cells_sim.v"], "synth_gowin": ["gowin/cells_sim.v"],
+             "synth_xilinx": ["xilinx/cells_sim.v"], "synth": ["simcells.v", "simlib.v"], "asic": ["simcells.v"]}
+
+
+def _postsim_plan(proj):
+    if not proj.testbenches:
+        raise FlowError("no simulation sources (testbench) in project")
+    netlist = proj.build / f"{proj.top}_netlist.v"
+    if not netlist.exists():
+        raise FlowError("no synthesized netlist — run synthesis first")
+    for tb in proj.testbenches:
+        text = proj.abs(tb).read_text(errors="replace") if proj.abs(tb).exists() else ""
+        if re.search(r"\b" + re.escape(proj.top) + r"\s*#\s*\(", text):
+            raise FlowError(f"{tb} overrides parameters of '{proj.top}', but a synthesized netlist has none. "
+                            f"Use a testbench without #(...) overrides (or change the defaults) for gate-level sim.")
+    if proj.family == "ASIC" and proj.liberty:
+        raise FlowError("gate-level simulation with a liberty library needs the PDK's Verilog cell models")
+    yosys = tools.find("yosys")
+    if not yosys:
+        raise FlowError("yosys not found (needed for its primitive simulation models)")
+    share = Path(yosys).resolve().parent.parent / "share" / "yosys"
+    libs = [share / l for l in _SIM_LIBS[devices.family(proj.family)["synth"].split()[0]]]
+    missing = [str(l) for l in libs if not l.exists()]
+    if missing:
+        raise FlowError(f"simulation models not found: {missing}")
+    vcd = proj.build / "postsim.vcd"
+    dump = proj.build / "dobby_dump_post.v"
+    dump.write_text(f'module dobby_dump; initial begin $dumpfile("{vcd.as_posix()}"); '
+                    f"$dumpvars(0, {proj.sim_top}); end endmodule\n")
+    return [["iverilog", "-g2012", "-o", "build/postsim.vvp", "-grelative-include", "-DNO_ICE40_DEFAULT_ASSIGNMENTS", "-I.",
+             "-s", proj.sim_top, "-s", "dobby_dump", str(dump), netlist.as_posix(),
+             *(l.as_posix() for l in libs), *proj.testbenches],
+            ["vvp", "-n", "build/postsim.vvp"]]
+
+
+def _formal_plan(proj):
+    files = _hdl(proj, proj.sources, {".v", ".sv"})
+    if not files:
+        raise FlowError("formal verification needs Verilog/SystemVerilog sources with assertions")
+    mode = proj.formal_mode if proj.formal_mode in ("prove", "bmc", "cover") else "prove"
+    sby = proj.build / "formal.sby"
+    proj.build.mkdir(parents=True, exist_ok=True)
+    sby.write_text("\n".join([
+        "[options]", f"mode {mode}", f"depth {int(proj.formal_depth)}", "",
+        "[engines]", "smtbmc yices", "",
+        "[script]", *(f"read -formal {Path(f).name}" for f in files), f"prep -top {proj.top}", "",
+        "[files]", *(proj.abs(f).as_posix() for f in files), ""]))
+    return [["sby", "-f", "build/formal.sby"]]
+
+
+def formal_trace(proj):
+    """Newest counterexample/cover trace from the last formal run, or None."""
+    traces = sorted((proj.build / "formal").rglob("*.vcd"), key=lambda p: p.stat().st_mtime)
+    return traces[-1] if traces else None
 
 
 def vcd_path(proj):
@@ -214,6 +274,10 @@ def plan(proj, step):
         if not proj.testbenches:
             raise FlowError("no simulation sources (testbench) in project")
         return _sim_plan(proj)
+    if step == "postsim":
+        return _postsim_plan(proj)
+    if step == "formal":
+        return _formal_plan(proj)
     if step == "rtl":
         # no -check: vendor primitives (PLLs, IO buffers) stay as black-box cells in the schematic
         return [_ys(proj, "rtl.ys", _read_script(proj) + [f"hierarchy -top {proj.top}", "proc", "opt_clean",

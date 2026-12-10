@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 — 2026-12-10
+
+- **Post-synthesis (gate-level) simulation** (Shift+F5): simulates the synthesized netlist against Yosys's
+  primitive models for iCE40, ECP5, Nexus, Gowin, Xilinx and generic targets. Testbenches that override
+  parameters of the top module are rejected up front with an explanation, since a netlist has no parameters.
+- **Formal verification** (F11) with SymbiYosys: prove / bmc / cover modes and configurable depth in
+  Project Settings. When a property fails, the counterexample trace opens in the waveform viewer.
+
 ## 0.2.0 — 2026-12-10
 
 - **IP Catalog** (Ctrl+I): parameterised, vendor-neutral IP generated into `ip/` and added to the project:

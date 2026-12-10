@@ -26,6 +26,8 @@ class Project:
     board: str = ""            # openFPGALoader board name, empty = auto-detect cable
     liberty: str = ""          # ASIC: standard-cell .lib
     defines: list = field(default_factory=list)
+    formal_mode: str = "prove"  # prove | bmc | cover
+    formal_depth: int = 20
 
     @property
     def dir(self):

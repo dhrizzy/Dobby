@@ -76,7 +76,11 @@ class MainWindow(QMainWindow):
                                  ("New Source File…", self.new_source), ("Toolchain Settings…", self.tool_settings)]),
             ("IP INTEGRATOR", [("IP Catalog…", self.ip_catalog), ("Clocking Wizard…", self.clocking_wizard)]),
             ("SIMULATION", [("Run Behavioral Simulation", lambda: self.run(["sim"], self._after_sim)),
-                            ("Open Waveform", lambda: self.open_waveform(flow.vcd_path(self.project)))]),
+                            ("Open Waveform", lambda: self.open_waveform(flow.vcd_path(self.project))),
+                            ("Run Post-Synthesis Simulation", lambda: self.run(
+                                ["synth", "postsim"], lambda: self.open_waveform(self.project.build / "postsim.vcd")))]),
+            ("VERIFICATION", [("Run Formal Verification", self.run_formal),
+                              ("Open Counterexample Trace", self._open_trace)]),
             ("RTL ANALYSIS", [("Run Linter", lambda: self.run(["lint"])),
                               ("Open Elaborated Schematic",
                                lambda: self.run(["rtl"], lambda: self.open_schematic(self.project.build / "rtl.json")))]),
@@ -175,6 +179,9 @@ class MainWindow(QMainWindow):
         act(m, "Generate Bitstream", lambda: self.run(self.needed("bitstream")), "F9")
         act(m, "Build All", lambda: self.run(["build"]), "Ctrl+B")
         act(m, "Program Device", lambda: self.run(["program"]), "F10")
+        act(m, "Run Post-Synthesis Simulation", lambda: self.run(
+            ["synth", "postsim"], lambda: self.open_waveform(self.project.build / "postsim.vcd")), "Shift+F5")
+        act(m, "Run Formal Verification", self.run_formal, "F11")
         act(m, "Report Power", lambda: self.run(["power"], lambda: self.open_any(self.project.build / "power.rpt")))
         act(m, "Run in Vendor Tool", lambda: self.run(["vendor"]))
         m.addSeparator()
@@ -500,7 +507,18 @@ class MainWindow(QMainWindow):
                 newest = o.stat().st_mtime
         return steps or [target]
 
-    def run(self, steps, after=None, raw=None):
+    def run_formal(self):
+        self.run(["formal"], after_fail=self._open_trace)
+
+    def _open_trace(self):
+        t = flow.formal_trace(self.project) if self.project else None
+        if t:
+            self.log_line(f"Counterexample / cover trace: {t}")
+            self.open_waveform(t)
+        else:
+            self.log_line("No formal trace found (proof passed, or formal has not run).")
+
+    def run(self, steps, after=None, raw=None, after_fail=None):
         if not self._need_project():
             return
         if self._thread and self._thread.is_alive():
@@ -510,7 +528,7 @@ class MainWindow(QMainWindow):
         self.msgs.clear()
         self.d_log.raise_()
         self.runner = flow.Runner(self.project, self._lines.append)
-        self._after = after
+        self._after, self._after_fail = after, after_fail
         self._ok = None
 
         def work():
@@ -570,9 +588,12 @@ class MainWindow(QMainWindow):
             self.st_label.setText(self.st_label.text() + ("   ✔ done" if ok else "   ✘ failed — see Messages"))
             if not ok and self.msgs.topLevelItemCount():
                 self.d_msg.raise_()
-            if ok and self._after:
-                after, self._after = self._after, None
+            after, fail = self._after, getattr(self, "_after_fail", None)
+            self._after = self._after_fail = None
+            if ok and after:
                 after()
+            elif not ok and fail:
+                fail()
 
     def log_line(self, line):
         err, warn = RX_ERR.search(line), RX_WARN.search(line)
@@ -654,6 +675,7 @@ class MainWindow(QMainWindow):
 
 SHORTCUTS = """F5  Simulate        F6  Lint        F7  Synthesize
 F8  Implement       F9  Bitstream   F10 Program     Ctrl+B Build all
+Shift+F5 Post-synthesis simulation    F11 Formal verification    Ctrl+I IP catalog
 Ctrl+.  Cancel      Ctrl+S Save     Ctrl+F Find     Ctrl+Shift+N New project
 
 Waveform: Ctrl+wheel zoom · Shift+wheel pan · right-drag pan · click = cursor

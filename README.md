@@ -18,6 +18,7 @@ EDA ecosystem.
 | **Clocking Wizard** | PLL generation for iCE40, ECP5 and Gowin from input/output frequency |
 | **Simulation** | Icarus Verilog (default), Verilator, GHDL; VCD is captured automatically even if the testbench never calls `$dumpfile` |
 | **Waveform viewer** | Built-in, fast on large VCDs (pixel-bounded rendering), buses with hex/dec/signed/bin radix, cursor values, edge-to-edge navigation |
+| **Verification** | Gate-level simulation of the synthesized netlist; formal proofs (SymbiYosys) with counterexample waveforms |
 | **RTL analysis** | Linting (Verilator, Yosys fallback), elaborated schematic, synthesized schematic |
 | **Synthesis** | Yosys with the right `synth_*` script per family; utilization by cell type and resource class |
 | **Implementation** | nextpnr (iCE40, ECP5, Nexus, Gowin) with timing-driven placement, Fmax per clock, critical paths, post-route utilization |

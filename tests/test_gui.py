@@ -109,3 +109,21 @@ def test_ip_dialogs(app, win):
     assert d.created and "ip/uart_0.v" in win.project.sources
     c = dialogs.ClockingWizardDialog(win.project, win)
     c.grab()
+
+
+@need("yosys", "sby")
+def test_formal_failure_opens_trace(app, win):
+    from test_verify import COUNTER
+    win.project.abs("rtl/top.v").write_text(COUNTER.replace("{LIMIT}", "12"))
+    win.run_formal()
+    assert wait(app, win) is False
+    w = win.tabs.currentWidget()
+    assert isinstance(w, WaveformPanel) and w.view.vcd.vars
+
+
+def test_settings_dialog_roundtrip(app, win):
+    from dobby.gui import dialogs
+    d = dialogs.ProjectSettingsDialog(win.project, win)
+    d.formal_mode.setCurrentText("bmc")
+    d.apply()
+    assert project.Project.load(win.project.path).formal_mode == "bmc"
