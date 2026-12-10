@@ -2,7 +2,7 @@
 Uses synthetic data only; no vendor-generated files are needed or stored."""
 import random
 
-from dobby.bitstream import usplus
+from dobby.bitstream import frames
 from dobby.bitstream.xilinx import REG, Bitstream, Packet, header_fields
 
 
@@ -22,30 +22,30 @@ def test_packet_roundtrip_and_crc():
 
 
 def test_zu9eg_frame_model():
-    dev = usplus.Device("xczu9eg")
+    dev = frames.Device("xczu9eg")
     assert dev.words == 93 and dev.stream_len() == 71260
     rows = dev.rows()
-    assert len(rows) == 14 and sum(len(a) for _, _, a in rows) == 71232
-    assert len({a for _, _, addrs in rows for a in addrs}) == 71232  # every address unique
+    assert len(rows) == 14 and sum(len(a) for _, a in rows) == 71232
+    assert len(set(dev.addresses())) == 71232  # every address unique
 
 
 def test_generate_from_scratch_roundtrip():
-    dev = usplus.Device("xczu9eg")
+    dev = frames.Device("xczu9eg")
     rng = random.Random(1)
-    addrs = [a for _, _, aa in dev.rows() for a in aa]
-    frames = {a: [rng.getrandbits(32) for _ in range(93)] for a in rng.sample(addrs, 50)}
-    bs = dev.new_bitstream(frames)
+    addrs = dev.addresses()
+    fr = {a: [rng.getrandbits(32) for _ in range(93)] for a in rng.sample(addrs, 50)}
+    bs = dev.new_bitstream(fr)
     raw = bs.to_bytes()
     back = Bitstream.parse(raw)
     assert all(e == g for e, g in back.check_crc())
-    assert {a: f for a, f in dev.read_frames(back).items() if any(f)} == frames
+    assert {a: f for a, f in dev.read_frames(back).items() if any(f)} == fr
     h = header_fields(back.header)
     assert h["a"].startswith("dobby") and h["b"] == "xczu9eg-ffvb1156-2-e"
     assert int.from_bytes(back.header[-4:], "big") == len(raw) - len(back.header)
 
 
 def test_database_has_no_personal_or_vendor_data():
-    text = (usplus.DB_DIR / "xczu9eg.json").read_text().lower()
+    text = " ".join(p.read_text().lower() for p in frames.DB_DIR.glob("*.json"))
     for bad in ("license", "licence", "hostid", "mac", "user", "dhruv", "vivado", "c:\\", "d:\\", "xilinx.lic"):
         assert bad not in text, bad
 
@@ -58,3 +58,16 @@ def test_fast_crc_matches_reference():
         reg, word = rng.randrange(32), rng.getrandbits(32)
         a, b = crc_step(a, reg, word), crc_step_bitwise(b, reg, word)
         assert a == b
+
+
+def test_xc7_frame_model_and_ecc():
+    from dobby.bitstream.frames import Device, xc7_ecc
+    dev = Device("xc7a35t")
+    assert dev.words == 101 and len(dev.rows()) == 6 and len(dev.addresses()) == 5408
+    rng = random.Random(3)
+    frames = {a: [rng.getrandbits(32) for _ in range(101)] for a in rng.sample(dev.addresses(), 20)}
+    back = dev.read_frames(Bitstream.parse(dev.new_bitstream(frames).to_bytes()))
+    for a, f in frames.items():
+        g = back[a]
+        assert g[:50] == f[:50] and g[51:] == f[51:]  # word 50's low 13 bits carry the ECC
+        assert g[50] & 0x1FFF == xc7_ecc(g)
