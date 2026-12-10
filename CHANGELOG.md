@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.1 — 2026-12-11
+
+- **Readable schematics.** Orthogonal wire routing: each net has its own track, wires that skip columns or
+  loop back (counters, feedback) run in their own lanes around the diagram, so no wire crosses a cell.
+  Fanout is drawn as a tree with junction dots; hovering a wire or clicking a cell highlights its nets.
+- **Schematic zoom:** Ctrl + mouse wheel, Ctrl + "+", Ctrl + "-", Ctrl + 0 (fit), plus −/+/Fit buttons.
+  Plain wheel scrolls. Large synthesized netlists open at a readable zoom at the inputs.
+
 ## 1.1.0 — 2026-12-11
 
 - **New look and a beginner-friendly start.** Dobby opens on a Start page (new project, open, recent

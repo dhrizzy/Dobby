@@ -165,3 +165,50 @@ def test_start_page_on_launch_and_after_close(app, tmp_path):
     assert any(w.start.recent.item(i).data(0x0100) == str(p.path) for i in range(w.start.recent.count()))
     w.glossary()
     w.close()
+
+
+def _crossings(nodes, pos, wires):
+    """Wire segments that pass through the inside of any cell box."""
+    from dobby.gui.schematic import node_h, node_w
+    bad = 0
+    for _, _, _, pts in wires:
+        for (xa, ya), (xb, yb) in zip(pts, pts[1:]):
+            for n, (rx, ry) in pos.items():
+                rw, rh = node_w(nodes[n]), node_h(nodes[n])
+                if ya == yb and ry < ya < ry + rh and min(xa, xb) < rx + rw and max(xa, xb) > rx:
+                    bad += 1
+                if xa == xb and rx < xa < rx + rw and min(ya, yb) < ry + rh and max(ya, yb) > ry:
+                    bad += 1
+    return bad
+
+
+def test_schematic_wires_never_cross_cells():
+    from dobby.gui.schematic import build_graph, layout
+    cell = lambda t, ins, outs: {"type": t, "port_directions": {**{p: "input" for p in ins}, **{p: "output" for p in outs}},
+                                 "connections": {**ins, **outs}}
+    mod = {"ports": {"clk": {"direction": "input", "bits": [2]}, "a": {"direction": "input", "bits": [3]},
+                     "led": {"direction": "output", "bits": [6]}},
+           "cells": {"add": cell("$add", {"A": [5], "B": [3]}, {"Y": [4]}),     # feedback from dff
+                     "dff": cell("$dff", {"CLK": [2], "D": [4]}, {"Q": [5]}),   # clk skips a column
+                     "inv": cell("$not", {"A": [5]}, {"Y": [6]})}}              # fanout of Q
+    nodes, edges = build_graph(mod)
+    pos, pins, wires, junctions = layout(nodes, edges)
+    assert len(wires) == len(edges) and junctions  # Q fans out -> junction dots
+    assert _crossings(nodes, pos, wires) == 0
+
+
+@need("yosys")
+def test_schematic_real_netlists(app, win):
+    import json
+    from dobby.gui.schematic import build_graph, layout
+    assert flow.Runner(win.project, lambda _: None).run(["rtl", "synth"])
+    for f in ("rtl.json", "top.json"):
+        mod = json.loads((win.project.build / f).read_text())["modules"]["top"]
+        nodes, edges = build_graph(mod)
+        pos, _, wires, _ = layout(nodes, edges)
+        assert _crossings(nodes, pos, wires) == 0, f
+    sch = win.open_any(win.project.build / "top.json")
+    s0 = sch.view.transform().m11()
+    sch.view.zoom(1.25)
+    assert abs(sch.view.transform().m11() - s0 * 1.25) < 1e-6
+    sch.fit()
