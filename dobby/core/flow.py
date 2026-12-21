@@ -53,7 +53,17 @@ def _read_script(proj):
         raise FlowError("no design sources in project")
     defs = " ".join(f"-D{d}" for d in proj.defines)
     lines = []
-    if v:
+    # Yosys's own parser rejects common SystemVerilog (packages, typed declarations, structs);
+    # the slang frontend in OSS CAD Suite elaborates it, so use it whenever there is a .sv file.
+    # shortcut: read_slang takes quotes literally, so a path with a space falls back to read_verilog
+    if any(Path(f).suffix.lower() == ".sv" for f in v) and tools.yosys_plugin("slang") and \
+            not any(" " in f for f in v + _incdirs(proj)):
+        lines.append("plugin -i slang")
+        lines.append("log Dobby: SystemVerilog frontend: slang")
+        lines.append(f"read_slang --top {proj.top} {defs} {' '.join(_incdirs(proj))} " +
+                     " ".join(Path(f).as_posix() for f in v))
+    elif v:
+        lines.append("log Dobby: Verilog frontend: read_verilog -sv")
         lines.append(f"read_verilog -sv {defs} {' '.join(_incdirs(proj))} " + " ".join(_q(f) for f in v))
     if vh:  # needs the yosys-ghdl plugin (bundled with OSS CAD Suite on Linux/macOS)
         lines.append("plugin -i ghdl")

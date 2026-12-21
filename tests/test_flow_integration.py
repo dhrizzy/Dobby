@@ -53,3 +53,47 @@ def test_estimate_synthesis(tmp_path, fam):
     p = project.create(tmp_path / "p", "p", fam)
     run(p, "synth", "power")
     assert sum(reports.load_stat(p.build).values()) > 0
+
+
+# SystemVerilog that Yosys's own parser rejects: a package with a typed localparam, a typedef
+# enum, a packed struct used as a port type, always_ff and an assignment pattern.
+SV_DESIGN = """
+package traffic_pkg;
+  typedef enum logic [1:0] {RED, GREEN, YELLOW} light_t;
+  typedef struct packed { logic [7:0] count; light_t light; } state_t;
+  localparam int unsigned GREEN_TICKS = 5;
+endpackage
+
+module traffic import traffic_pkg::*; (
+  input  logic   clk,
+  input  logic   rst,
+  output state_t st
+);
+  always_ff @(posedge clk) begin
+    if (rst) st <= '{count: '0, light: RED};
+    else if (st.light == GREEN && st.count == GREEN_TICKS[7:0]) st <= '{count: '0, light: YELLOW};
+    else if (st.light == YELLOW) st <= '{count: '0, light: RED};
+    else if (st.light == RED) st <= '{count: '0, light: GREEN};
+    else st.count <= st.count + 8'd1;
+  end
+endmodule
+"""
+
+
+@need("yosys")
+def test_systemverilog_goes_through_slang(tmp_path):
+    import subprocess
+    from dobby.core import tools
+    if not tools.yosys_plugin("slang"):
+        pytest.skip("yosys slang plugin not installed")
+    p = project.create(tmp_path / "sv", "sv", "ECP5", template=False)
+    (p.dir / "rtl").mkdir()
+    (p.dir / "rtl" / "traffic.sv").write_text(SV_DESIGN)
+    p.sources, p.top = ["rtl/traffic.sv"], "traffic"
+    p.save()
+    plain = subprocess.run([tools.find("yosys"), "-q", "-p", "read_verilog -sv rtl/traffic.sv"], cwd=p.dir,
+                           capture_output=True, text=True, env=tools.env())
+    assert plain.returncode != 0  # the reason for the slang path; if Yosys learns this, drop the check
+    log = run(p, "synth")
+    assert any("frontend: slang" in line for line in log)
+    assert (p.build / "utilization.rpt").exists()

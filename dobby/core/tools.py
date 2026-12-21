@@ -81,6 +81,15 @@ def find(name):
     return shutil.which(name, path=env()["PATH"])
 
 
+def yosys_plugin(name):
+    """Path of a Yosys plugin shipped next to the yosys binary (OSS CAD Suite layout), or None."""
+    y = find("yosys")
+    if not y:
+        return None
+    p = Path(y).resolve().parent.parent / "share" / "yosys" / "plugins" / f"{name}.so"
+    return p if p.is_file() else None
+
+
 def data_dir(name):
     """Tool data directory (e.g. "prjxray-db", "chipdb"): configured data_dirs, ~/.dobby, the openXC7 layout,
     or next to the nextpnr-xilinx source tree."""
