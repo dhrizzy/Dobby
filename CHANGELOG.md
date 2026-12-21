@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.0 - 2026-12-22
+
+- The SoC example is now called Hedwig.
+- macOS builds are back in CI and in the release.
+- Toolchain download is safe to interrupt: it unpacks next to the old copy and swaps at the end.
+- Panels you closed stay closed instead of popping back after every build step.
+- Double-clicking a recent project opens it once.
+- The Windows installer has a single "start Dobby and download the toolchain" option.
+- README rewritten.
+
 ## 1.2.0 — 2026-12-11
 
 - **Example projects**, one click from the Start page or *File → Open Example*, copied into
