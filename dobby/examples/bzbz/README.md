@@ -1,9 +1,10 @@
 # BZBZ
 
-BZBZ is a 6-stage pipelined RISC-V CPU (RV32IM) written in Verilog. It comes with its own
-assembler, a small instruction-set simulator to check it against, and a test script that throws
-random programs at both and compares the results. It runs on a ULX3S board (Lattice ECP5) at
-25 MHz and prints a greeting over the serial port.
+BZBZ is a 6-stage pipelined RISC-V CPU (RV32IM with Zicsr and machine-mode traps) written in
+Verilog. It comes with its own assembler, a small instruction-set simulator to check it against,
+a test script that throws random programs at both and compares the results, and a GCC flow that
+runs CoreMark at 2.42 CoreMark/MHz. It runs on a ULX3S board (Lattice ECP5) at 40 MHz and prints
+a greeting over the serial port.
 
 ## The core
 
@@ -16,20 +17,25 @@ which does nothing but register the word coming out of the data RAM.
 - Multiply takes one cycle on the ECP5's DSP blocks. Divide is a 32-cycle restoring divider that
   holds EX until it's done. The awkward cases follow the spec: divide by zero, `INT_MIN / -1`, and
   every signed/unsigned `MULH` variant.
-- `ecall`, `ebreak` and illegal instructions stop the core cleanly. Nothing behind them gets to
-  write back.
-- `cycle` and `instret` can be read with `csrr`.
+- Machine-mode traps, taken precisely in EX: illegal instruction, `ecall`, `ebreak`, misaligned
+  loads, stores and jump targets, a timer interrupt and one external interrupt input. The CSRs are
+  `mstatus`, `mie`, `mip`, `mtvec`, `mepc`, `mcause`, `mtval`, `mscratch`, `misa`, `mhartid` and
+  the counters, with the full Zicsr instruction set and `mret`. Nothing behind a trapping
+  instruction gets to write back.
+- With `mtvec` left at 0 (no handler installed) a trap stops the core instead: `ecall` and
+  `ebreak` halt it, anything else halts it and raises `trap`. The test programs end that way.
 - Instruction and data memory both have a one-cycle read latency, so they map straight onto block RAM.
 
 ## Numbers
 
-On the ECP5-25F with Yosys and nextpnr it uses 4,322 LUTs (17%), 867 flip-flops, 32 block RAMs
-(32 KiB) and 4 DSP multipliers, and closes timing at 43.9 MHz.
+On the ECP5-25F with Yosys and nextpnr the board build (core, RAM, UART, timer) uses 4,578 LUTs
+(18%), 1,199 flip-flops, 32 block RAMs (32 KiB) and 4 DSP multipliers, and closes timing at
+43.5 MHz. The board runs it at 40 MHz from the ECP5 PLL.
 
 MEM2 is a trade. Without it, the longest path ran from the block RAM's output (5.8 ns
 clock-to-out, since the RAM's own output register isn't used) through the load alignment and
 sign extension into the register file, and Fmax was 34.7 MHz. Registering the RAM word first moved
-Fmax to 43.9 MHz (+26%). The price is a second bubble after a load, so load-heavy code got a
+Fmax to 43.9 MHz (+26%; both figures are from before traps were added). The price is a second bubble after a load, so load-heavy code got a
 little slower per clock: `sort` went from CPI 1.38 to 1.50, `primes` from 1.46 to 1.52. At the
 higher clock that is still a net win.
 
@@ -49,10 +55,17 @@ reference simulator written from the ISA spec. Then it compares all 31 registers
 of memory, everything printed to the UART, and the number of instructions retired.
 
 There are directed programs in [`sw/programs`](sw/programs) (recursion, sorting, a sieve, loads
-and stores at every alignment, the M extension on awkward operands). There's also a random
-program generator that leans on the things pipelines usually get wrong: chains of dependent
-instructions, loads followed by uses, multiplies and divides mixed in, and branches and jumps.
-1,000 random programs pass.
+and stores at every alignment, the M extension on awkward operands, and `irq.S`, which takes a
+timer and an external interrupt). There's also a random program generator that leans on the
+things pipelines usually get wrong: chains of dependent instructions, loads followed by uses,
+multiplies and divides mixed in, and branches and jumps. Half the random programs also install a
+trap handler and sprinkle in misaligned accesses, illegal instructions, `ebreak`, jumps to
+misaligned targets and CSR reads and writes; the handler folds `mcause`, `mtval` and `mepc` into
+registers, so the comparison checks every trap too. 2,000 random programs pass over two seeds.
+
+`irq.S` is compared on registers and memory but not on instruction count: the RTL's timer
+counts cycles and the reference model's counts instructions, so the interrupt lands at a
+different point in the wait loop.
 
 ```bash
 python tests/run_tests.py                       # directed programs + 200 random ones
@@ -73,10 +86,29 @@ python sw/bzbz_asm.py sw/programs/hello.S -o sw/images/hello.hex
 python sw/bzbz_iss.py sw/images/hello.hex       # run it on the reference model
 ```
 
+## C and CoreMark
+
+[`sw/c`](sw/c) has a startup file, a linker script and `build.py`, which compiles C with a RISC-V
+GCC (`riscv-none-elf-gcc` from xPack, or `riscv64-unknown-elf-gcc`) for `-march=rv32im_zicsr`.
+
+[`sw/c/coremark`](sw/c/coremark) is a port of EEMBC CoreMark. `run.py` fetches CoreMark 1.01,
+builds it with GCC 15.2 at `-O2`, runs it on the RTL in simulation and checks its four CRCs
+against the published values for the 2K performance run:
+
+```bash
+python sw/c/coremark/run.py --iterations 20
+# 12456 bytes, 20 iterations in 8255699 cycles: 2.423 CoreMark/MHz (CRCs validated)
+```
+
+That is 2.42 CoreMark/MHz. It is not an official CoreMark score: those need a run of at least
+10 seconds, which a simulation can't do in reasonable time, so CoreMark itself prints "Errors
+detected" for that reason alone.
+
 ## On the board
 
-`rtl/bzbz_top.v` puts the core on the ULX3S with 32 KiB of RAM, the LEDs, a UART transmitter and
-a cycle counter. It boots `sw/images/demo.hex`, says hello at 115200 baud and runs a light chaser
+`rtl/bzbz_top.v` puts the core on the ULX3S with 32 KiB of RAM, the LEDs, a UART transmitter, a
+cycle counter and the machine timer, clocked at 40 MHz by the ECP5 PLL in `ip/pll.v` (made with
+Dobby's Clocking Wizard, which runs `ecppll`). It boots `sw/images/demo.hex`, says hello at 115200 baud and runs a light chaser
 on the LEDs. If the core ever hits an illegal instruction, all the LEDs come on.
 
 | Address | |
@@ -85,6 +117,7 @@ on the LEDs. If the core ever hits an illegal instruction, all the LEDs come on.
 | `0x8000_0000` | LEDs |
 | `0x8000_0004` | UART: write sends a byte, bit 0 of a read means busy |
 | `0x8000_0008` | cycle counter |
+| `0x8000_0010` to `0x8000_001C` | machine timer: `mtime`, `mtimecmp` |
 
 This is also a [Dobby](https://github.com/dhrizzy/Dobby) project. Open `bzbz.dobby` and hit
 Simulate, or build and flash it from the command line:
@@ -96,17 +129,16 @@ dobby run bzbz.dobby sim synth pnr bitstream program
 ## Files
 
 ```
-rtl/     bzbz_core.v is the pipeline; decode, alu, regfile, muldiv, ram, uart_tx, top
+rtl/     bzbz_core.v is the pipeline; decode, alu, regfile, muldiv, ram, uart_tx, timer, top
 sim/     tb_bzbz.v loads a program, runs until ecall and dumps the state for the tests
-sw/      assembler, reference simulator, programs/*.S and images/*.hex
+sw/      assembler, reference simulator, programs/*.S, images/*.hex, c/ (GCC flow, CoreMark)
 tests/   run_tests.py
 ```
 
 ## What's missing
 
-There are no interrupts, and exceptions just stop the core. Misaligned loads and stores don't trap
-(the low address bits are ignored). There's no branch predictor either. The board still runs at the 25 MHz board clock;
-a PLL would let it use the new 43.9 MHz.
+No user mode or privilege levels beyond machine mode, no vectored `mtvec`, and no branch
+predictor. Writes to `mcycle` and `minstret` are ignored.
 
 It's also the CPU in [Hedwig](https://github.com/dhrizzy/Hedwig), where it drives the
 [Clanker](https://github.com/dhrizzy/Clanker) matrix accelerator.

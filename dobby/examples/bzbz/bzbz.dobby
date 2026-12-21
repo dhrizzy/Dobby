@@ -9,15 +9,21 @@
     "rtl/bzbz_core.v",
     "rtl/bzbz_ram.v",
     "rtl/bzbz_uart_tx.v",
+    "ip/pll.v",
+    "rtl/bzbz_timer.v",
     "rtl/bzbz_top.v"
   ],
-  "testbenches": ["sim/tb_bzbz.v"],
-  "constraints": ["constraints/ulx3s.lpf"],
+  "testbenches": [
+    "sim/tb_bzbz.v"
+  ],
+  "constraints": [
+    "constraints/ulx3s.lpf"
+  ],
   "family": "ECP5",
   "part": "25k",
   "package": "CABGA381",
   "backend": "auto",
-  "freq_mhz": 25.0,
+  "freq_mhz": 40.0,
   "sim_top": "tb",
   "sim_tool": "auto",
   "board": "ulx3s",

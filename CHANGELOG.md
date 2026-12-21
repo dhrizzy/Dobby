@@ -1,17 +1,23 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 - 2026-12-22
 
-- Hedwig example: the firmware times Clanker end to end (copy in, compute, copy out) as well as
-  compute only. The 451x in 1.2.0 counted only START to DONE; end to end it is 12x.
+- SystemVerilog: when a project has `.sv` files and the Yosys slang plugin is installed (it ships in
+  OSS CAD Suite), synthesis, schematics and the Yosys lint fallback read them with `read_slang`.
+  Yosys's own parser rejects packages, typed localparams and struct ports. The log says which
+  frontend was used.
 - README: the Xilinx 7-series flow needs nextpnr-xilinx, the X-Ray database and a chip database,
   none of which the installer provides. The "no manual setup" in 1.1.0 was about the open-source
   toolchain download only.
-- SystemVerilog: when a project has `.sv` files and the Yosys slang plugin is installed (it ships in
-  OSS CAD Suite), synthesis, lint and schematics read them with `read_slang`. Yosys's own parser
-  rejects packages, typed localparams and struct ports. The log says which frontend was used.
-- BZBZ example: load data is registered before writeback (new MEM2 stage). Fmax 34.7 to 43.9 MHz;
-  a load-use now costs two bubbles.
+- Examples:
+  - Hedwig times every run end to end. The 451x in 1.2.0 counted only Clanker's START to DONE;
+    end to end with the CPU copying data it was 12x. Clanker now has a DMA mode, and the firmware
+    also has an optimised CPU loop: Clanker with DMA is 71x faster than that loop (437 against
+    31,421 cycles).
+  - BZBZ registers load data before writeback (a new MEM2 stage; Fmax 34.7 to 43.9 MHz, a load-use
+    now costs two bubbles), has machine-mode traps, Zicsr, timer and external interrupts, runs at
+    40 MHz from the ECP5 PLL on the board, and has a GCC flow with a CoreMark port
+    (2.42 CoreMark/MHz in simulation).
 
 ## 1.3.0 - 2026-12-22
 

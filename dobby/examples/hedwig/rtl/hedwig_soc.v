@@ -8,10 +8,14 @@
 //   0x8000_0000                 LEDs
 //   0x8000_0004                 UART: write = send byte, read bit 0 = busy
 //   0x8000_0008                 cycle counter (low 32 bits)
+//   0x8000_0010 - 0x8000_001C   machine timer: mtime, mtimecmp (timer interrupt)
 //   0x9000_0000 - 0x9000_FFFF   Clanker registers and operand/result windows
 //
 // Every slave answers a read one cycle after the request, which is the only bus rule the
 // core needs, so there is no handshake and no wait state anywhere.
+//
+// During a Clanker DMA run Clanker drives the RAM's data port instead of the CPU. The firmware
+// only polls Clanker until it is done; simulation flags any CPU access to RAM in that window.
 module hedwig_soc #(
     parameter CLK_HZ  = 25_000_000,
     parameter BAUD    = 115_200,
@@ -28,12 +32,14 @@ module hedwig_soc #(
     wire [3:0]  dmem_wstrb;
     wire        dmem_re;
     wire [63:0] cycles, instret;
+    wire        irq_timer, npu_done;
 
     bzbz_core cpu (
         .clk(clk), .rst(rst),
         .imem_addr(imem_addr), .imem_rdata(imem_rdata),
         .dmem_addr(dmem_addr), .dmem_wdata(dmem_wdata), .dmem_wstrb(dmem_wstrb),
         .dmem_re(dmem_re), .dmem_rdata(dmem_rdata),
+        .irq_timer(irq_timer), .irq_external(npu_done),  // Clanker's done flag is the external IRQ
         .halted(halted), .trap(trap), .cycles(cycles), .instret(instret)
     );
 
@@ -43,21 +49,40 @@ module hedwig_soc #(
     wire sel_npu = dmem_addr[31:28] == 4'h9;
 
     reg [1:0] rsel;      // which slave answers the read in the next cycle
-    always @(posedge clk) rsel <= sel_npu ? 2'd2 : sel_io ? 2'd1 : 2'd0;
+    always @(posedge clk) rsel <= sel_npu ? 2'd2 : (sel_io && dmem_addr[4]) ? 2'd3 : sel_io ? 2'd1 : 2'd0;
 
     // ---------------------------------------------------------------- RAM
     wire [31:0] ram_rdata;
+    wire        dma_active;
+    wire [31:0] dma_addr, dma_wdata;
+    wire [3:0]  dma_wstrb;
+
     bzbz_ram #(.WORDS(8192), .INIT(PROGRAM)) ram (
         .clk(clk), .i_addr(imem_addr), .i_rdata(imem_rdata),
-        .d_addr(dmem_addr), .d_wdata(dmem_wdata), .d_wstrb(sel_ram ? dmem_wstrb : 4'd0),
+        .d_addr(dma_active ? dma_addr : dmem_addr),
+        .d_wdata(dma_active ? dma_wdata : dmem_wdata),
+        .d_wstrb(dma_active ? dma_wstrb : sel_ram ? dmem_wstrb : 4'd0),
         .d_rdata(ram_rdata)
     );
+
+`ifndef SYNTHESIS
+    always @(posedge clk)
+        if (dma_active && sel_ram && (dmem_re || dmem_wstrb != 4'd0))
+            $display("ERROR: CPU accessed RAM at %h during a Clanker DMA run", dmem_addr);
+`endif
 
     // ---------------------------------------------------------------- LEDs, UART, counter
     reg  [7:0]  led_q;
     reg  [31:0] io_rdata;
     wire        uart_busy;
-    wire        io_wr = sel_io && dmem_wstrb[0];
+    wire        io_low = sel_io && !dmem_addr[4];
+    wire        io_wr  = io_low && dmem_wstrb[0];
+    wire [31:0] tmr_rdata;
+
+    bzbz_timer timer (
+        .clk(clk), .rst(rst), .sel(sel_io && dmem_addr[4]), .addr(dmem_addr[3:2]), .wdata(dmem_wdata),
+        .we(dmem_wstrb != 4'd0), .rdata(tmr_rdata), .irq(irq_timer)
+    );
 
     always @(posedge clk) begin
         if (rst) led_q <= 8'd0;
@@ -76,14 +101,16 @@ module hedwig_soc #(
 
     // ---------------------------------------------------------------- Clanker
     wire [31:0] npu_rdata;
-    wire        npu_done;
 
     clanker #(.N(8), .KMAX(256)) npu (
         .clk(clk), .rst(rst), .sel(sel_npu), .addr(dmem_addr[15:0]), .wdata(dmem_wdata),
-        .wstrb(sel_npu ? dmem_wstrb : 4'd0), .rdata(npu_rdata), .done(npu_done)
+        .wstrb(sel_npu ? dmem_wstrb : 4'd0), .rdata(npu_rdata), .done(npu_done),
+        .m_active(dma_active), .m_addr(dma_addr), .m_wdata(dma_wdata), .m_wstrb(dma_wstrb),
+        .m_rdata(ram_rdata)
     );
 
-    assign dmem_rdata = (rsel == 2'd2) ? npu_rdata : (rsel == 2'd1) ? io_rdata : ram_rdata;
+    assign dmem_rdata = (rsel == 2'd2) ? npu_rdata : (rsel == 2'd3) ? tmr_rdata :
+                        (rsel == 2'd1) ? io_rdata : ram_rdata;
     assign led = trap ? 8'hff : led_q;
 endmodule
 

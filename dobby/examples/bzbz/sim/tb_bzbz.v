@@ -13,7 +13,8 @@ module tb;
 
     wire [31:0] imem_addr, imem_rdata, dmem_addr, dmem_wdata, dmem_rdata, ram_rdata;
     wire [3:0]  dmem_wstrb;
-    wire        dmem_re, halted, trap;
+    wire        dmem_re, halted, trap, irq_timer;
+    reg         irq_ext = 1'b0;
     wire [63:0] cycles, instret;
 
     bzbz_core dut (
@@ -21,6 +22,7 @@ module tb;
         .imem_addr(imem_addr), .imem_rdata(imem_rdata),
         .dmem_addr(dmem_addr), .dmem_wdata(dmem_wdata), .dmem_wstrb(dmem_wstrb),
         .dmem_re(dmem_re), .dmem_rdata(dmem_rdata),
+        .irq_timer(irq_timer), .irq_external(irq_ext),
         .halted(halted), .trap(trap), .cycles(cycles), .instret(instret)
     );
 
@@ -32,20 +34,33 @@ module tb;
         .d_rdata(ram_rdata)
     );
 
-    // I/O as seen by software: LED register, UART (never busy here), cycle counter
-    reg        io_sel;
+    // I/O as seen by software: 0x00 LEDs, 0x04 UART (never busy here), 0x08 cycle counter,
+    // 0x10-0x1C machine timer, 0x20 external interrupt line (testbench only: write bit 0)
+    wire       tmr_sel = is_io && dmem_addr[5:4] == 2'b01;
+    wire       io_low  = is_io && dmem_addr[5:4] == 2'b00;
+    wire [31:0] tmr_rdata;
+    reg        io_sel, tmr_rd;
     reg [31:0] io_rdata;
     reg [7:0]  leds;
+
+    bzbz_timer timer (
+        .clk(clk), .rst(rst), .sel(tmr_sel), .addr(dmem_addr[3:2]), .wdata(dmem_wdata),
+        .we(dmem_wstrb != 4'd0), .rdata(tmr_rdata), .irq(irq_timer)
+    );
+
     always @(posedge clk) begin
         io_sel   <= is_io;
-        io_rdata <= (dmem_addr[3:2] == 2'd0) ? {24'd0, leds} :
-                    (dmem_addr[3:2] == 2'd1) ? 32'd0 : cycles[31:0];
-        if (is_io && dmem_wstrb[0]) begin
-            if (dmem_addr[3:2] == 2'd0) leds <= dmem_wdata[7:0];
-            if (dmem_addr[3:2] == 2'd1) $write("%c", dmem_wdata[7:0]);
+        tmr_rd   <= tmr_sel;
+        io_rdata <= !io_low                    ? {31'd0, irq_ext} :
+                    (dmem_addr[3:2] == 2'd0)   ? {24'd0, leds} :
+                    (dmem_addr[3:2] == 2'd1)   ? 32'd0 : cycles[31:0];
+        if (dmem_wstrb[0]) begin
+            if (io_low && dmem_addr[3:2] == 2'd0) leds <= dmem_wdata[7:0];
+            if (io_low && dmem_addr[3:2] == 2'd1) $write("%c", dmem_wdata[7:0]);
+            if (is_io && dmem_addr[5:4] == 2'b10) irq_ext <= dmem_wdata[0];
         end
     end
-    assign dmem_rdata = io_sel ? io_rdata : ram_rdata;
+    assign dmem_rdata = !io_sel ? ram_rdata : tmr_rd ? tmr_rdata : io_rdata;
 
     reg [8*256-1:0] prog;
     integer max_cycles, i;

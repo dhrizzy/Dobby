@@ -215,13 +215,13 @@ def create(directory, name, family="iCE40", part=None, package=None, template=Tr
 # Example projects shipped with Dobby (dobby/examples/<key>), richest first.
 EXAMPLES = {
     "hedwig": ("Hedwig", "RISC-V CPU + NPU system-on-chip",
-               "The BZBZ CPU and the Clanker NPU on one bus; the firmware runs a matrix multiply 12x faster "
-               "on the NPU than on the CPU, end to end"),
+               "The BZBZ CPU and the Clanker NPU on one bus; with DMA the NPU does a matrix multiply 71x "
+               "faster than an optimised CPU loop, end to end"),
     "bzbz": ("BZBZ", "6-stage RISC-V RV32IM CPU",
-             "Pipelined RISC-V CPU with forwarding, hazard detection, multiply/divide, its own assembler and a "
-             "reference simulator"),
+             "Pipelined RISC-V CPU with forwarding, machine-mode traps and interrupts, multiply/divide, its own "
+             "assembler, a reference simulator and a CoreMark port (2.42 CoreMark/MHz)"),
     "clanker": ("Clanker", "8x8 int8 AI accelerator (NPU)",
-                "Systolic-array matrix engine: 64 multiply-accumulates per cycle with bias, ReLU and requantize"),
+                "Systolic-array matrix engine: 64 multiply-accumulates per cycle, DMA, bias, ReLU and requantize"),
 }
 EXAMPLES_DIR = Path(__file__).resolve().parents[1] / "examples"
 

@@ -66,7 +66,12 @@ def run_iss(image):
             "instret": iss.instret}
 
 
-def compare(name, rtl, ref):
+# interrupt timing differs between the RTL (mtime counts cycles) and the ISS (instructions), so
+# for these programs only the architectural outcome is compared, not the instruction count
+TIMING_DEPENDENT = {"irq"}
+
+
+def compare(name, rtl, ref, check_instret=True):
     errors = []
     if rtl["status"] != ref["status"]:
         errors.append(f"status: rtl={rtl['status']} ref={ref['status']}")
@@ -78,7 +83,7 @@ def compare(name, rtl, ref):
             errors.append(f"mem[{a:04x}]: rtl={rtl['mem'].get(a, 0):08x} ref={v:08x}")
     if rtl["uart"] != ref["uart"]:
         errors.append(f"uart: rtl={rtl['uart']!r} ref={ref['uart']!r}")
-    if rtl.get("instret") != ref["instret"]:
+    if check_instret and rtl.get("instret") != ref["instret"]:
         errors.append(f"instret: rtl={rtl.get('instret')} ref={ref['instret']}")
     if errors:
         print(f"FAIL {name}")
@@ -98,9 +103,50 @@ BRANCHES = ["beq", "bne", "blt", "bge", "bltu", "bgeu"]
 DEST = [r for r in range(1, 32) if r != 8]
 INTERESTING = [0, 1, 2, -1, -2, 0x7fffffff, -0x80000000, 0x80, 0xff, 0x8000, 0xffff, 0x12345678]
 
+# Installed by half the random programs: folds every trap's cause, value and address into
+# x29-x31 (which the RTL and the model must agree on), skips the faulting instruction, and ends
+# the program on its ecall by removing itself and calling ecall again.
+TRAP_HANDLER = """
+handler:
+        csrr  x31, mcause
+        csrr  x30, mtval
+        csrr  x29, mepc
+        li    x28, 11
+        beq   x31, x28, h_exit
+        addi  x29, x29, 4
+        csrw  mepc, x29
+        mret
+h_exit: csrw  mtvec, x0
+        ecall
+"""
 
-def random_program(rng, length=120):
-    lines = [f"li x8, {DATA}"]
+
+def trap_instruction(rng, reg, src):
+    k = rng.randrange(9)
+    if k == 0:
+        op, size = rng.choice([("lh", 2), ("lhu", 2), ("lw", 4)])
+        return f"{op} {reg()}, {rng.randrange(0, 1000, size) + rng.randrange(1, size)}(x8)"
+    if k == 1:
+        op, size = rng.choice([("sh", 2), ("sw", 4)])
+        return f"{op} {src()}, {rng.randrange(0, 1000, size) + rng.randrange(1, size)}(x8)"
+    if k == 2:
+        return f".word {rng.choice([0, 0xFFFFFFFF, 0x00002073, 0x7C002073])}"  # illegal, incl. a csr op on 0x7C0
+    if k == 3:
+        return "ebreak"
+    if k == 4:
+        return f"jalr {reg()}, {rng.choice([2, 6, 10])}(x0)"                     # misaligned target
+    if k == 5:
+        return f"{rng.choice(['csrrw', 'csrrs', 'csrrc'])} {reg()}, {rng.choice(['mscratch', 'mtval', 'mcause'])}, {src()}"
+    if k == 6:
+        return f"{rng.choice(['csrrwi', 'csrrsi', 'csrrci'])} {reg()}, mscratch, {rng.randrange(32)}"
+    if k == 7:
+        return f"csrr {reg()}, {rng.choice(['mcause', 'mtval', 'mepc', 'misa', 'mstatus', 'mhartid', 'mscratch'])}"
+    return f"csrrw {reg()}, cycle, {src()}"                                     # write to a read-only CSR
+
+
+def random_program(rng, length=120, traps=False):
+    lines = ["la x1, handler", "csrw mtvec, x1"] if traps else []
+    lines.append(f"li x8, {DATA}")
     for r in DEST:
         v = rng.choice(INTERESTING) if rng.random() < 0.3 else rng.randint(-2**31, 2**31 - 1)
         lines.append(f"li x{r}, {v}")
@@ -111,7 +157,9 @@ def random_program(rng, length=120):
     src = lambda: f"x{rng.choice(hot + [0] if rng.random() < 0.6 else list(range(32)))}"
     for _ in range(length):
         k = rng.random()
-        if k < 0.45:
+        if traps and rng.random() < 0.08:
+            lines.append(trap_instruction(rng, reg, src))
+        elif k < 0.45:
             lines.append(f"{rng.choice(ALU_R)} {reg()}, {src()}, {src()}")
         elif k < 0.60:
             lines.append(f"{rng.choice(ALU_I)} {reg()}, {src()}, {rng.randint(-2048, 2047)}")
@@ -142,6 +190,8 @@ def random_program(rng, length=120):
             pending.remove(p)
     lines += [f"L{p[0]}:" for p in pending]
     lines.append("ecall")
+    if traps:
+        lines.append(TRAP_HANDLER)
     return "\n".join(lines) + "\n"
 
 
@@ -165,7 +215,7 @@ def main():
         if src.stem == "demo":       # board demo loops forever
             continue
         rtl, ref = run_rtl(vvp, hexfile), run_iss(image)
-        passed = compare(src.stem, rtl, ref)
+        passed = compare(src.stem, rtl, ref, check_instret=src.stem not in TIMING_DEPENDENT)
         ok &= passed
         cpi = rtl["cycles"] / max(1, rtl["instret"])
         print(f"  {'ok  ' if passed else 'FAIL'} {src.stem:<8} {rtl['instret']:>7} instructions  "
@@ -175,7 +225,7 @@ def main():
     rng = random.Random(a.seed)
     failed = 0
     for n in range(a.random):
-        text = random_program(rng)
+        text = random_program(rng, traps=n % 2 == 1)
         image = Assembler().assemble(text)
         hexfile = BUILD / "random.hex"
         hexfile.write_text(to_hex(image))

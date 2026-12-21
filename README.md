@@ -23,13 +23,14 @@ left walk you through it one step at a time, and there's a glossary for the jarg
 
 Three real designs come with the app and open with one click from the start page:
 
-- [BZBZ](https://github.com/dhrizzy/BZBZ), a 6-stage pipelined RISC-V (RV32IM) CPU with its own
-  assembler and instruction-set simulator
+- [BZBZ](https://github.com/dhrizzy/BZBZ), a 6-stage pipelined RISC-V CPU (RV32IM, Zicsr,
+  machine-mode traps and interrupts) with its own assembler, an instruction-set simulator and a
+  CoreMark port: 2.42 CoreMark/MHz, 43.5 MHz on an ECP5-25F
 - [Clanker](https://github.com/dhrizzy/Clanker), an 8x8 int8 systolic-array matrix engine
-  (64 multiply-accumulates per cycle)
+  (64 multiply-accumulates per cycle) with DMA
 - [Hedwig](https://github.com/dhrizzy/Hedwig), the two of them on one bus. The demo firmware
-  does a matrix multiply on the CPU and then on Clanker: 12x faster end to end, 511x for the
-  compute alone.
+  does the same matrix multiply four ways; Clanker with DMA takes 437 cycles, 71x faster than an
+  optimised CPU loop.
 
 ## What it does
 
