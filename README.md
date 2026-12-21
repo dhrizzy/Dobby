@@ -59,8 +59,14 @@ The full open flow (synthesis through programming) works for Lattice iCE40, ECP5
 and for Gowin.
 
 Xilinx 7-series also has an open flow: Dobby writes the bitstream itself from the Project X-Ray
-database. Place & route for it needs [nextpnr-xilinx](https://github.com/openXC7) installed,
-which for now means Linux or WSL.
+database. It needs three things the installer does not set up for you:
+
+1. [nextpnr-xilinx](https://github.com/openXC7) on your PATH (it builds on Linux or WSL);
+2. the [Project X-Ray database](https://github.com/f4pga/prjxray-db) in `~/.dobby/prjxray-db`;
+3. a chip database for your part in `~/.dobby/chipdb/<device>.bin`, generated once with
+   nextpnr-xilinx's `bbaexport.py` and `bbasm`.
+
+If one is missing, place & route stops and says which.
 
 For Zynq UltraScale+ (tested on a ZCU102), Dobby has its own bitstream reader/writer, frame map
 and CLB database, all worked out by fuzzing. Routing isn't mapped yet, so you can't build a full

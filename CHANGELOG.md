@@ -4,6 +4,12 @@
 
 - Hedwig example: the firmware times Clanker end to end (copy in, compute, copy out) as well as
   compute only. The 451x in 1.2.0 counted only START to DONE; end to end it is 12x.
+- README: the Xilinx 7-series flow needs nextpnr-xilinx, the X-Ray database and a chip database,
+  none of which the installer provides. The "no manual setup" in 1.1.0 was about the open-source
+  toolchain download only.
+- SystemVerilog: when a project has `.sv` files and the Yosys slang plugin is installed (it ships in
+  OSS CAD Suite), synthesis, lint and schematics read them with `read_slang`. Yosys's own parser
+  rejects packages, typed localparams and struct ports. The log says which frontend was used.
 - BZBZ example: load data is registered before writeback (new MEM2 stage). Fmax 34.7 to 43.9 MHz;
   a load-use now costs two bubbles.
 
