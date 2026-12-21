@@ -6,8 +6,9 @@ then requantizes the int32 results for the next layer (bias, arithmetic shift, R
 int8). A CPU drives it through a handful of memory-mapped registers.
 
 It is the accelerator half of [Hedwig](https://github.com/dhrizzy/Hedwig), where the
-[BZBZ](https://github.com/dhrizzy/BZBZ) RISC-V core uses it to run a matrix multiply **451× faster**
-than doing the same work in software.
+[BZBZ](https://github.com/dhrizzy/BZBZ) RISC-V core uses it for an 8x64 by 64x8 matrix multiply.
+The array finishes in 103 cycles, 451 times faster than the CPU's loop, but end to end (the CPU
+copying operands in and results out) the job takes 4,118 cycles, an 11x speed-up.
 
 
 ## How it works

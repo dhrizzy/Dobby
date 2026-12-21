@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Hedwig example: the firmware times Clanker end to end (copy in, compute, copy out) as well as
+  compute only. The 451x in 1.2.0 counted only START to DONE; end to end it is 11x.
+
 ## 1.3.0 - 2026-12-22
 
 - The SoC example is now called Hedwig.

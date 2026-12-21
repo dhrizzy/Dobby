@@ -28,7 +28,8 @@ Three real designs come with the app and open with one click from the start page
 - [Clanker](https://github.com/dhrizzy/Clanker), an 8x8 int8 systolic-array matrix engine
   (64 multiply-accumulates per cycle)
 - [Hedwig](https://github.com/dhrizzy/Hedwig), the two of them on one bus. The demo firmware
-  does a matrix multiply on the CPU and then on Clanker, and Clanker wins by 451x.
+  does a matrix multiply on the CPU and then on Clanker: 11x faster end to end, 451x for the
+  compute alone.
 
 ## What it does
 
