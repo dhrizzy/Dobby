@@ -215,9 +215,9 @@ def create(directory, name, family="iCE40", part=None, package=None, template=Tr
 # Example projects shipped with Dobby (dobby/examples/<key>), richest first.
 EXAMPLES = {
     "hedwig": ("Hedwig", "RISC-V CPU + NPU system-on-chip",
-               "The BZBZ CPU and the Clanker NPU on one bus; the firmware runs a matrix multiply 11x faster "
+               "The BZBZ CPU and the Clanker NPU on one bus; the firmware runs a matrix multiply 12x faster "
                "on the NPU than on the CPU, end to end"),
-    "bzbz": ("BZBZ", "5-stage RISC-V RV32IM CPU",
+    "bzbz": ("BZBZ", "6-stage RISC-V RV32IM CPU",
              "Pipelined RISC-V CPU with forwarding, hazard detection, multiply/divide, its own assembler and a "
              "reference simulator"),
     "clanker": ("Clanker", "8x8 int8 AI accelerator (NPU)",

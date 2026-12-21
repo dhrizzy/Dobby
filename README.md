@@ -23,12 +23,12 @@ left walk you through it one step at a time, and there's a glossary for the jarg
 
 Three real designs come with the app and open with one click from the start page:
 
-- [BZBZ](https://github.com/dhrizzy/BZBZ), a 5-stage pipelined RISC-V (RV32IM) CPU with its own
+- [BZBZ](https://github.com/dhrizzy/BZBZ), a 6-stage pipelined RISC-V (RV32IM) CPU with its own
   assembler and instruction-set simulator
 - [Clanker](https://github.com/dhrizzy/Clanker), an 8x8 int8 systolic-array matrix engine
   (64 multiply-accumulates per cycle)
 - [Hedwig](https://github.com/dhrizzy/Hedwig), the two of them on one bus. The demo firmware
-  does a matrix multiply on the CPU and then on Clanker: 11x faster end to end, 451x for the
+  does a matrix multiply on the CPU and then on Clanker: 12x faster end to end, 511x for the
   compute alone.
 
 ## What it does

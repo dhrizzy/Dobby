@@ -3,7 +3,9 @@
 ## Unreleased
 
 - Hedwig example: the firmware times Clanker end to end (copy in, compute, copy out) as well as
-  compute only. The 451x in 1.2.0 counted only START to DONE; end to end it is 11x.
+  compute only. The 451x in 1.2.0 counted only START to DONE; end to end it is 12x.
+- BZBZ example: load data is registered before writeback (new MEM2 stage). Fmax 34.7 to 43.9 MHz;
+  a load-use now costs two bubbles.
 
 ## 1.3.0 - 2026-12-22
 

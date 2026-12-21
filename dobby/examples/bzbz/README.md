@@ -1,16 +1,17 @@
 # BZBZ
 
-BZBZ is a 5-stage pipelined RISC-V CPU (RV32IM) written in Verilog. It comes with its own
+BZBZ is a 6-stage pipelined RISC-V CPU (RV32IM) written in Verilog. It comes with its own
 assembler, a small instruction-set simulator to check it against, and a test script that throws
 random programs at both and compares the results. It runs on a ULX3S board (Lattice ECP5) at
 25 MHz and prints a greeting over the serial port.
 
 ## The core
 
-It's the classic in-order IF / ID / EX / MEM / WB pipeline.
+It's an in-order IF / ID / EX / MEM1 / MEM2 / WB pipeline: the classic five stages plus MEM2,
+which does nothing but register the word coming out of the data RAM.
 
-- Results are forwarded from MEM and WB, so back-to-back dependent instructions don't stall.
-  A load followed straight away by an instruction that uses it costs one bubble.
+- Results are forwarded from MEM1, MEM2 and WB, so back-to-back dependent instructions don't stall.
+  A load followed straight away by an instruction that uses it costs two bubbles.
 - Branches and jumps resolve in EX. It always predicts not-taken, so a taken branch costs 2 cycles.
 - Multiply takes one cycle on the ECP5's DSP blocks. Divide is a 32-cycle restoring divider that
   holds EX until it's done. The awkward cases follow the spec: divide by zero, `INT_MIN / -1`, and
@@ -22,15 +23,22 @@ It's the classic in-order IF / ID / EX / MEM / WB pipeline.
 
 ## Numbers
 
-On the ECP5-25F with Yosys and nextpnr it uses 4,456 LUTs (18%), 790 flip-flops, 32 block RAMs
-(32 KiB) and 4 DSP multipliers, and closes timing at about 31 MHz.
+On the ECP5-25F with Yosys and nextpnr it uses 4,322 LUTs (17%), 867 flip-flops, 32 block RAMs
+(32 KiB) and 4 DSP multipliers, and closes timing at 43.9 MHz.
+
+MEM2 is a trade. Without it, the longest path ran from the block RAM's output (5.8 ns
+clock-to-out, since the RAM's own output register isn't used) through the load alignment and
+sign extension into the register file, and Fmax was 34.7 MHz. Registering the RAM word first moved
+Fmax to 43.9 MHz (+26%). The price is a second bubble after a load, so load-heavy code got a
+little slower per clock: `sort` went from CPI 1.38 to 1.50, `primes` from 1.46 to 1.52. At the
+higher clock that is still a net win.
 
 | Program | Instructions | Cycles | CPI |
 |---|---:|---:|---:|
-| `sort`: insertion sort, 128 words | 36,532 | 50,371 | 1.38 |
-| `primes`: sieve up to 1000 | 17,254 | 25,174 | 1.46 |
-| `fib`: table + recursive fib(15) | 19,910 | 30,814 | 1.55 |
-| `muldiv`: M extension edge cases | 1,400 | 9,634 | 6.88 |
+| `sort`: insertion sort, 128 words | 36,532 | 54,727 | 1.50 |
+| `primes`: sieve up to 1000 | 17,254 | 26,203 | 1.52 |
+| `fib`: table + recursive fib(15) | 19,910 | 32,787 | 1.65 |
+| `muldiv`: M extension edge cases | 1,400 | 9,684 | 6.92 |
 
 `muldiv` is slow because it's mostly divides.
 
@@ -97,8 +105,8 @@ tests/   run_tests.py
 ## What's missing
 
 There are no interrupts, and exceptions just stop the core. Misaligned loads and stores don't trap
-(the low address bits are ignored). There's no branch predictor either. The next steps would be
-a small BTB, and splitting the multiplier over two stages to get the clock up.
+(the low address bits are ignored). There's no branch predictor either. The board still runs at the 25 MHz board clock;
+a PLL would let it use the new 43.9 MHz.
 
 It's also the CPU in [Hedwig](https://github.com/dhrizzy/Hedwig), where it drives the
 [Clanker](https://github.com/dhrizzy/Clanker) matrix accelerator.
