@@ -1,103 +1,107 @@
 # BZBZ
 
-A 5-stage pipelined **RISC-V RV32IM** CPU in Verilog, with its own assembler, a reference
-instruction-set simulator, and a random-program test bench that checks the RTL against it.
-It runs on a ULX3S (Lattice ECP5) at 25 MHz and says hi over the serial port.
+BZBZ is a 5-stage pipelined RISC-V CPU (RV32IM) written in Verilog. It comes with its own
+assembler, a small instruction-set simulator to check it against, and a test script that throws
+random programs at both and compares the results. It runs on a ULX3S board (Lattice ECP5) at
+25 MHz and prints a greeting over the serial port.
 
+## The core
 
+It's the classic in-order IF / ID / EX / MEM / WB pipeline.
 
-## Features
+- Results are forwarded from MEM and WB, so back-to-back dependent instructions don't stall.
+  A load followed straight away by an instruction that uses it costs one bubble.
+- Branches and jumps resolve in EX. It always predicts not-taken, so a taken branch costs 2 cycles.
+- Multiply takes one cycle on the ECP5's DSP blocks. Divide is a 32-cycle restoring divider that
+  holds EX until it's done. The awkward cases follow the spec: divide by zero, `INT_MIN / -1`, and
+  every signed/unsigned `MULH` variant.
+- `ecall`, `ebreak` and illegal instructions stop the core cleanly. Nothing behind them gets to
+  write back.
+- `cycle` and `instret` can be read with `csrr`.
+- Instruction and data memory both have a one-cycle read latency, so they map straight onto block RAM.
 
-- **RV32I + M** (multiply/divide), plus the read-only `cycle`/`instret` counters
-- Classic 5-stage in-order pipeline: **IF → ID → EX → MEM → WB**
-- **Full forwarding** from MEM and WB; a load followed by a dependent instruction costs one bubble
-- Branches resolve in EX, predict-not-taken, **2-cycle penalty** when taken
-- **Single-cycle multiplier** on the FPGA DSP blocks, **32-cycle restoring divider** that stalls EX
-- Correct RISC-V corner cases: division by zero, `INT_MIN / -1`, all `MULH*` signedness variants
-- **Precise stop** on `ecall` / `ebreak` / illegal instructions: nothing younger ever commits
-- Synchronous instruction and data ports, so the memory maps straight onto block RAM
+## Numbers
 
-## Results (ULX3S, ECP5-25F, Yosys + nextpnr)
-
-| | |
-|---|---|
-| Logic | 4,456 LUT4 (18 %), 790 FF (3 %) |
-| Memory | 32 KiB in 32 DP16KD block RAMs |
-| DSP | 4 MULT18X18D (the 32×32 multiplier) |
-| Fmax | ~31 MHz (board clock 25 MHz) |
+On the ECP5-25F with Yosys and nextpnr it uses 4,456 LUTs (18%), 790 flip-flops, 32 block RAMs
+(32 KiB) and 4 DSP multipliers, and closes timing at about 31 MHz.
 
 | Program | Instructions | Cycles | CPI |
 |---|---:|---:|---:|
-| `sort` – insertion sort of 128 words | 36,532 | 50,371 | 1.38 |
-| `primes` – sieve below 1000 | 17,254 | 25,174 | 1.46 |
-| `fib` – table + recursive fib(15) | 19,910 | 30,814 | 1.55 |
-| `muldiv` – every M instruction on edge cases | 1,400 | 9,634 | 6.88 (divider-bound) |
+| `sort`: insertion sort, 128 words | 36,532 | 50,371 | 1.38 |
+| `primes`: sieve up to 1000 | 17,254 | 25,174 | 1.46 |
+| `fib`: table + recursive fib(15) | 19,910 | 30,814 | 1.55 |
+| `muldiv`: M extension edge cases | 1,400 | 9,634 | 6.88 |
 
-## Verification
+`muldiv` is slow because it's mostly divides.
 
-The RTL is never trusted on its own: every test runs the same program on the core and on
-[`sw/bzbz_iss.py`](sw/bzbz_iss.py), a small instruction-set simulator written straight from the ISA
-manual, and compares **all 31 registers, a 1 KiB data window, the UART output and the retired
-instruction count**.
+## Testing
 
-- **Directed programs** in [`sw/programs`](sw/programs): recursion, sorting, a byte-array sieve,
-  sign-extending loads at every alignment, and the M extension over awkward operands.
-- **Random programs**: [`tests/run_tests.py`](tests/run_tests.py) generates programs full of
-  back-to-back dependent ALU ops, multiplies and divides, loads and stores of every width, and
-  forward branches and jumps, then diffs RTL against the model. 600 random programs pass with seed 42.
+Each test runs the same program on the RTL and on [`sw/bzbz_iss.py`](sw/bzbz_iss.py), a simple
+reference simulator written from the ISA spec. Then it compares all 31 registers, a 1 KiB window
+of memory, everything printed to the UART, and the number of instructions retired.
+
+There are directed programs in [`sw/programs`](sw/programs) (recursion, sorting, a sieve, loads
+and stores at every alignment, the M extension on awkward operands). There's also a random
+program generator that leans on the things pipelines usually get wrong: chains of dependent
+instructions, loads followed by uses, multiplies and divides mixed in, and branches and jumps.
+1,000 random programs pass.
 
 ```bash
-python tests/run_tests.py                 # directed + 200 random programs
+python tests/run_tests.py                       # directed programs + 200 random ones
 python tests/run_tests.py --random 1000 --seed 7
 ```
 
-Needs [Icarus Verilog](https://steveicarus.github.io/iverilog/) (e.g. from OSS CAD Suite).
+You need [Icarus Verilog](https://steveicarus.github.io/iverilog/) on your PATH. The
+[OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build) has it.
 
 ## Writing programs
 
-There is no GCC dependency: [`sw/bzbz_asm.py`](sw/bzbz_asm.py) is a two-pass assembler for the whole
-RV32IM set with labels, `.equ`, `.word/.byte/.string/.space/.align` and the usual pseudo-instructions
-(`li`, `la`, `call`, `ret`, `beqz`, `bgt`, `csrr`, …).
+You don't need a GCC toolchain. [`sw/bzbz_asm.py`](sw/bzbz_asm.py) is a two-pass assembler for
+RV32IM with labels, `.equ`, `.word`, `.byte`, `.string`, `.space`, `.align` and the common
+pseudo-instructions (`li`, `la`, `call`, `ret`, `beqz`, `bgt`, `csrr` and so on).
 
 ```bash
 python sw/bzbz_asm.py sw/programs/hello.S -o sw/images/hello.hex
-python sw/bzbz_iss.py sw/images/hello.hex        # run it on the reference model
+python sw/bzbz_iss.py sw/images/hello.hex       # run it on the reference model
 ```
 
 ## On the board
 
-`rtl/bzbz_top.v` wraps the core for the ULX3S: 32 KiB RAM, LEDs, a UART transmitter and a
-cycle counter. It boots `sw/images/demo.hex`, prints a greeting at 115200 baud and runs a light
-chaser on the LEDs. All LEDs light up if the core ever hits an illegal instruction.
+`rtl/bzbz_top.v` puts the core on the ULX3S with 32 KiB of RAM, the LEDs, a UART transmitter and
+a cycle counter. It boots `sw/images/demo.hex`, says hello at 115200 baud and runs a light chaser
+on the LEDs. If the core ever hits an illegal instruction, all the LEDs come on.
 
 | Address | |
 |---|---|
-| `0x0000_0000 – 0x0000_7FFF` | RAM (program + data) |
-| `0x8000_0000` | LEDs (write) |
-| `0x8000_0004` | UART: write a byte / read bit 0 = busy |
-| `0x8000_0008` | cycle counter (read) |
+| `0x0000_0000` to `0x0000_7FFF` | RAM |
+| `0x8000_0000` | LEDs |
+| `0x8000_0004` | UART: write sends a byte, bit 0 of a read means busy |
+| `0x8000_0008` | cycle counter |
 
-The repository is a [Dobby](https://github.com/dhrizzy/Dobby) project: open `bzbz.dobby` and
-press *Simulate*, or build and flash from the command line:
+This is also a [Dobby](https://github.com/dhrizzy/Dobby) project. Open `bzbz.dobby` and hit
+Simulate, or build and flash it from the command line:
 
 ```bash
 dobby run bzbz.dobby sim synth pnr bitstream program
 ```
 
-## Layout
+## Files
 
 ```
-rtl/      bzbz_core.v (pipeline), decode, alu, regfile, muldiv, ram, uart_tx, top
-sim/      tb_bzbz.v - loads a program, runs to ecall, dumps state for the tests
-sw/       assembler, reference ISS, programs/*.S, images/*.hex
-tests/    run_tests.py - directed + random differential testing
+rtl/     bzbz_core.v is the pipeline; decode, alu, regfile, muldiv, ram, uart_tx, top
+sim/     tb_bzbz.v loads a program, runs until ecall and dumps the state for the tests
+sw/      assembler, reference simulator, programs/*.S and images/*.hex
+tests/   run_tests.py
 ```
 
-## Not (yet) in here
+## What's missing
 
-Interrupts and exceptions beyond stopping the core, misaligned-access traps (low address bits
-are ignored for words/halves), and a branch predictor. The next step would be a small BTB and
-splitting the multiplier over two stages to push Fmax up.
+There are no interrupts, and exceptions just stop the core. Misaligned loads and stores don't trap
+(the low address bits are ignored). There's no branch predictor either. The next steps would be
+a small BTB, and splitting the multiplier over two stages to get the clock up.
+
+It's also the CPU in [Hedwig](https://github.com/dhrizzy/Hedwig), where it drives the
+[Clanker](https://github.com/dhrizzy/Clanker) matrix accelerator.
 
 ## License
 

@@ -9,15 +9,6 @@ It is the accelerator half of [Hedwig](https://github.com/dhrizzy/Hedwig), where
 [BZBZ](https://github.com/dhrizzy/BZBZ) RISC-V core uses it to run a matrix multiply **451× faster**
 than doing the same work in software.
 
-```
-             B[k][0]  B[k][1]  ...  B[k][7]        (each column delayed by its index)
-                 |        |             |
-   A[0][k] --> [PE] --> [PE] --> ... --> [PE]       every PE:  acc += a * b
-   A[1][k] --> [PE] --> [PE] --> ... --> [PE]                  pass a right, b down
-     ...         |        |             |
-   A[7][k] --> [PE] --> [PE] --> ... --> [PE]
-   (each row delayed by its index)               PE[i][j] ends up holding C[i][j]
-```
 
 ## How it works
 
