@@ -1,4 +1,4 @@
-# Goblin demo firmware.
+# Hedwig demo firmware.
 #
 # Multiplies an 8x64 int8 matrix by a 64x8 one twice: once on Clanker, once on the CPU with
 # plain mul/add, compares all 64 results and reports both cycle counts over the UART.
@@ -201,7 +201,7 @@ pu_out: addi  t2, t2, -1
         addi  sp, sp, 24
         ret
 
-banner:      .string "\r\nGoblin SoC: BZBZ RV32IM + Clanker 8x8 NPU\r\n8x64 * 64x8 int8 matrix multiply\r\n"
+banner:      .string "\r\nHedwig SoC: BZBZ RV32IM + Clanker 8x8 NPU\r\n8x64 * 64x8 int8 matrix multiply\r\n"
 msg_npu:     .string "  Clanker : "
 msg_cpu:     .string " cycles\r\n  CPU     : "
 msg_speedup: .string " cycles\r\n  speed-up: "

@@ -21,14 +21,14 @@ def main():
             os.environ["PATH"] = str(d) + os.pathsep + os.environ["PATH"]
     if not shutil.which("iverilog"):
         sys.exit("iverilog not found - install OSS CAD Suite (or run `dobby install-tools`)")
-    (ROOT / "sw" / "goblin.hex").write_text(to_hex(Assembler().assemble((ROOT / "sw" / "goblin.S").read_text())))
+    (ROOT / "sw" / "hedwig.hex").write_text(to_hex(Assembler().assemble((ROOT / "sw" / "hedwig.S").read_text())))
     build = ROOT / "build"
     build.mkdir(exist_ok=True)
     rtl = [str(p) for d in ("ip/bzbz", "ip/clanker") for p in sorted((ROOT / d).glob("*.v"))]
     subprocess.run(["iverilog", "-g2012", "-Wall", "-I", str(ROOT / "ip" / "bzbz"), "-s", "tb",
-                    "-o", str(build / "tb.vvp"), str(ROOT / "sim" / "tb_goblin.v"),
-                    str(ROOT / "rtl" / "goblin_soc.v"), *rtl], check=True)
-    r = subprocess.run(["vvp", "-n", str(build / "tb.vvp"), f"+prog={ROOT / 'sw' / 'goblin.hex'}", "+novcd"],
+                    "-o", str(build / "tb.vvp"), str(ROOT / "sim" / "tb_hedwig.v"),
+                    str(ROOT / "rtl" / "hedwig_soc.v"), *rtl], check=True)
+    r = subprocess.run(["vvp", "-n", str(build / "tb.vvp"), f"+prog={ROOT / 'sw' / 'hedwig.hex'}", "+novcd"],
                        capture_output=True, text=True)
     print("\n".join(l for l in r.stdout.splitlines() if not l.startswith(("WARNING", "VCD info"))).strip())
     sys.exit(0 if "\nPASS" in r.stdout else 1)

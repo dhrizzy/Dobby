@@ -29,26 +29,28 @@ def run_gui(path=None, setup_toolchain=False):
         w.open_project(p) if p.suffix == ".dobby" else w.open_any(p)
     w.show()
     from PySide6.QtCore import QSettings, QTimer
+    s = QSettings("Dobby", "Dobby")
+    QTimer.singleShot(300, lambda: first_run(w, s, setup_toolchain))
+    return app.exec()
+
+
+def first_run(w, s, setup_toolchain=False):
+    """Installer hand-off / first launch: get the open-source toolchain without any manual steps.
+    Returns the toolchain dialog it opened, or None."""
     from ..core import tools
     from . import dialogs
-    s = QSettings("Dobby", "Dobby")
-
-    def first_run():
-        """Installer hand-off / first launch: get the open-source toolchain without any manual steps."""
-        if tools.find("yosys"):
-            return
-        if not setup_toolchain:
-            if s.value("toolchain_prompted"):
-                return
-            s.setValue("toolchain_prompted", 1)
-            if QMessageBox.question(w, "Welcome to Dobby",
-                                    "Dobby uses free open-source FPGA tools (Yosys, nextpnr, Icarus Verilog …).\n\n"
-                                    "Download and set them up now? (about 600 MB, one time)") != QMessageBox.Yes:
-                return
-        d = dialogs.ToolsDialog(w)
-        d.show()
-        d._install()
-        d.finished.connect(w.refresh)
-
-    QTimer.singleShot(300, first_run)
-    return app.exec()
+    if tools.find("yosys"):
+        return None
+    if not setup_toolchain:
+        if s.value("toolchain_prompted"):
+            return None
+        s.setValue("toolchain_prompted", 1)
+        if QMessageBox.question(w, "Welcome to Dobby",
+                                "Dobby uses free open-source FPGA tools (Yosys, nextpnr, Icarus Verilog …).\n\n"
+                                "Download and set them up now? (about 600 MB, one time)") != QMessageBox.Yes:
+            return None
+    d = dialogs.ToolsDialog(w)
+    d.show()
+    d._install()
+    d.finished.connect(w.refresh)
+    return d

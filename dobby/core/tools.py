@@ -133,12 +133,21 @@ def install_oss_cad_suite(log=print, dest=SUITE_HOME):
                 log(f"  {100 * (done + len(chunk)) // asset['size']}%")
             done += len(chunk)
     log("Unpacking …")
-    with tarfile.open(tgz) as t:
-        if hasattr(tarfile, "data_filter"):
-            t.extractall(dest, filter="data")  # refuses absolute paths / escapes outside dest
-        else:
-            t.extractall(dest)
-    tgz.unlink()
+    # unpack beside the old copy and swap at the end, so an interrupted install never leaves a half toolchain
+    partial = dest / "oss-cad-suite.partial"
+    final = dest / "oss-cad-suite"
+    shutil.rmtree(partial, ignore_errors=True)
+    try:
+        with tarfile.open(tgz) as t:
+            if hasattr(tarfile, "data_filter"):
+                t.extractall(partial, filter="data")  # refuses absolute paths / escapes outside dest
+            else:
+                t.extractall(partial)
+        shutil.rmtree(final, ignore_errors=True)
+        (partial / "oss-cad-suite").rename(final)
+    finally:
+        shutil.rmtree(partial, ignore_errors=True)
+        tgz.unlink(missing_ok=True)
     search_dirs.cache_clear()
     log(f"Installed to {dest / 'oss-cad-suite'}  (yosys: {find('yosys')})")
     return dest / "oss-cad-suite"

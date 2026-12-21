@@ -1,7 +1,7 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-// Goblin: the BZBZ RV32IM CPU and the Clanker matrix engine on one bus.
+// Hedwig: the BZBZ RV32IM CPU and the Clanker matrix engine on one bus.
 //
 // Memory map
 //   0x0000_0000 - 0x0000_7FFF   RAM, 32 KiB (program + data)
@@ -12,10 +12,10 @@
 //
 // Every slave answers a read one cycle after the request, which is the only bus rule the
 // core needs, so there is no handshake and no wait state anywhere.
-module goblin_soc #(
+module hedwig_soc #(
     parameter CLK_HZ  = 25_000_000,
     parameter BAUD    = 115_200,
-    parameter PROGRAM = "sw/goblin.hex"
+    parameter PROGRAM = "sw/hedwig.hex"
 ) (
     input  wire       clk,
     input  wire       rst,

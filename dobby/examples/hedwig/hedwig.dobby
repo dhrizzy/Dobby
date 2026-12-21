@@ -1,6 +1,6 @@
 {
-  "name": "goblin",
-  "top": "goblin_top",
+  "name": "hedwig",
+  "top": "hedwig_top",
   "sources": [
     "ip/bzbz/bzbz_alu.v",
     "ip/bzbz/bzbz_decode.v",
@@ -14,10 +14,10 @@
     "ip/clanker/clanker_skew.v",
     "ip/clanker/clanker_bank.v",
     "ip/clanker/clanker.v",
-    "rtl/goblin_soc.v",
-    "rtl/goblin_top.v"
+    "rtl/hedwig_soc.v",
+    "rtl/hedwig_top.v"
   ],
-  "testbenches": ["sim/tb_goblin.v"],
+  "testbenches": ["sim/tb_hedwig.v"],
   "constraints": ["constraints/ulx3s.lpf"],
   "family": "ECP5",
   "part": "85k",

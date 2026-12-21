@@ -22,7 +22,6 @@ Comment=Design, simulate and program FPGAs
 Exec=Dobby %f
 Icon=dobby
 Categories=Development;Electronics;
-MimeType=application/x-dobby-project;
 Terminal=false
 EOF
 TOOL=build/appimagetool

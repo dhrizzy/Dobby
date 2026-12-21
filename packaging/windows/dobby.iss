@@ -48,4 +48,3 @@ Root: HKA; Subkey: "Software\Classes\Dobby.Project\shell\open\command"; ValueTyp
 [Run]
 ; The open-source FPGA toolchain is downloaded from GitHub with a progress window on first start.
 Filename: "{app}\Dobby.exe"; Parameters: "--setup-toolchain"; Description: "Start Dobby and download the FPGA toolchain (~600 MB, recommended)"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\Dobby.exe"; Description: "Start Dobby without downloading"; Flags: nowait postinstall skipifsilent unchecked

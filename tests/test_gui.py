@@ -221,3 +221,35 @@ def test_open_example_from_gui(app, tmp_path, monkeypatch):
     assert w.project and w.project.name == "bzbz" and w.stack.currentWidget() is w.tabs
     assert (tmp_path / "DobbyProjects" / "BZBZ" / "bzbz.dobby").exists()
     w.close()
+
+
+def test_first_run_asks_once_and_installer_handoff_installs(app, monkeypatch):
+    from PySide6.QtCore import QSettings
+    from dobby.core import tools
+    from dobby.gui import app as gui_app, dialogs
+    monkeypatch.setattr(tools, "find", lambda name: None)
+    monkeypatch.setattr(dialogs.ToolsDialog, "_install", lambda self: None)
+    asked = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, "question",
+                        lambda *a: asked.append(1) or QtWidgets.QMessageBox.No)
+    s = QSettings("DobbyTests", "first_run")
+    s.clear()
+    w = MainWindow()
+    assert gui_app.first_run(w, s) is None and gui_app.first_run(w, s) is None
+    assert len(asked) == 1  # declined once, never nagged again
+    d = gui_app.first_run(w, s, setup_toolchain=True)  # Setup.exe hand-off: no question, straight to install
+    assert d is not None and len(asked) == 1
+    d.close()
+    w.close()
+
+
+def test_recent_double_click_opens_once(app, tmp_path):
+    w = MainWindow()
+    p = project.create(tmp_path / "r", "r", "iCE40")
+    opened = []
+    real = w.open_project
+    w.open_project = lambda path: opened.append(path) or real(path)
+    w._open_recent(str(p.path))
+    w._open_recent(str(p.path))  # itemClicked + itemActivated from the same double-click
+    assert len(opened) == 1
+    w.close()

@@ -5,158 +5,131 @@
   </picture>
 </p>
 <h1 align="center">Dobby</h1>
-<p align="center"><b>Design, simulate and program FPGAs — free and open source.</b><br>
-Windows · Linux · macOS &nbsp;|&nbsp; <a href="../../releases/latest">Download</a></p>
+<p align="center">A free FPGA design tool for Windows, Linux and macOS.<br>
+<a href="../../releases/latest">Download</a></p>
 
-Dobby is a cross-platform desktop IDE for digital hardware design.
-It takes a design from RTL through simulation, synthesis, place & route and bitstream to
-a programmed board, with waveform, schematic, utilization, timing and power views along
-the way — in the spirit of Vivado/Quartus, but vendor-neutral and built on the open-source
-EDA ecosystem.
+Dobby is a desktop app for FPGA work: write Verilog or VHDL, simulate it, look at the
+waveforms, synthesize, place and route, generate the bitstream and program the board, all
+from one window. Think Vivado or Quartus, but it isn't tied to one vendor and it runs on the
+open-source tools (Yosys, nextpnr, Icarus Verilog, openFPGALoader) instead of a licensed
+toolchain.
 
 ![Start page](docs/start.png)
 
-New to FPGAs? The Start page and the numbered *Design flow* panel walk you from your first
-line of Verilog to a programmed board, with every step explained in plain words and a glossary.
-
-![Project summary](docs/summary.png)
+If you've never touched an FPGA before, the start page and the numbered design flow on the
+left walk you through it one step at a time, and there's a glossary for the jargon.
 
 ## Example projects
 
-Dobby ships with three real designs, one click away on the Start page:
+Three real designs come with the app and open with one click from the start page:
 
-| | |
-|---|---|
-| **[Goblin](https://github.com/dhrizzy/Goblin)** | RISC-V system-on-chip: CPU + NPU on one bus, runs a matrix multiply 451× faster on the NPU |
-| **[BZBZ](https://github.com/dhrizzy/BZBZ)** | 5-stage pipelined RV32IM CPU with its own assembler and reference simulator |
-| **[Clanker](https://github.com/dhrizzy/Clanker)** | 8×8 int8 systolic-array matrix engine, 64 MAC/cycle |
+- [BZBZ](https://github.com/dhrizzy/BZBZ), a 5-stage pipelined RISC-V (RV32IM) CPU with its own
+  assembler and instruction-set simulator
+- [Clanker](https://github.com/dhrizzy/Clanker), an 8x8 int8 systolic-array matrix engine
+  (64 multiply-accumulates per cycle)
+- [Hedwig](https://github.com/dhrizzy/Hedwig), the two of them on one bus. The demo firmware
+  does a matrix multiply on the CPU and then on Clanker, and Clanker wins by 451x.
 
-## Features
+## What it does
 
-| Area | What Dobby does |
-|---|---|
-| **Projects** | `.dobby` JSON projects, design / simulation / constraint sources, templates with real board pin-outs, recent projects |
-| **Editor** | Verilog / SystemVerilog / VHDL / constraint highlighting, line numbers, auto-indent, find & replace, jump-to-error |
-| **IP Catalog** | FIFO, UART, SPI master, PWM, debouncer, block RAM, clock divider — parameterised and tested |
-| **Clocking Wizard** | PLL generation for iCE40, ECP5 and Gowin from input/output frequency |
-| **I/O Planner** | Pin and I/O-standard table per port bit, written in each family's own constraint format |
-| **Simulation** | Icarus Verilog (default), Verilator, GHDL; VCD is captured automatically even if the testbench never calls `$dumpfile` |
-| **Waveform viewer** | Built-in, fast on large VCDs (pixel-bounded rendering), buses with hex/dec/signed/bin radix, cursor values, edge-to-edge navigation |
-| **Verification** | Gate-level simulation of the synthesized netlist; formal proofs (SymbiYosys) with counterexample waveforms |
-| **RTL analysis** | Linting (Verilator, Yosys fallback), elaborated schematic, synthesized schematic |
-| **Synthesis** | Yosys with the right `synth_*` script per family; utilization by cell type and resource class |
-| **Implementation** | nextpnr (iCE40, ECP5, Nexus, Gowin) with timing-driven placement, Fmax per clock, critical paths, post-route utilization |
-| **Bitstream & programming** | icepack / ecppack / prjoxide / gowin_pack, then openFPGALoader (100+ boards and cables) |
-| **Power** | Activity-based estimate: per-resource dynamic + static power, toggle rate taken from your simulation |
-| **Vendor tools** | One-click batch runs in Vivado, Quartus, Radiant, Gowin EDA and Libero for parts without an open flow |
-| **ASIC** | Yosys synthesis to a liberty standard-cell library (sky130, gf180, IHP, …) or generic CMOS, with area / transistor count / power |
-| **Console** | Run any flow step or raw tool command inside the configured toolchain environment |
-| **Headless CLI** | `dobby run project.dobby build` — same engine as the GUI, CI-friendly |
+![Project summary](docs/summary.png)
 
-### Waveforms and schematics
+- **Editor** with highlighting for Verilog, SystemVerilog, VHDL and constraint files, find and
+  replace, and click-to-jump on tool errors.
+- **Simulation** with Icarus Verilog, Verilator or GHDL. You get a VCD even if your testbench
+  never calls `$dumpfile`. Post-synthesis simulation and formal proofs (SymbiYosys) are there too.
+- **Waveform viewer** that stays fast on big dumps, with bus radix, cursors and edge jumping.
+- **Schematic viewer** for the elaborated and the synthesized design.
+- **Synthesis and place & route** with Yosys and nextpnr: utilization, Fmax per clock and the
+  critical path.
+- **Bitstream and programming** through icepack / ecppack / prjoxide / gowin_pack and openFPGALoader.
+- **IP catalog** (FIFO, UART, SPI, PWM, block RAM...), a PLL wizard and an I/O planner that
+  writes the right constraint format for each family.
+- **Power estimate** based on toggle rates from your own simulation.
+- **ASIC synthesis** to a standard-cell library (sky130, gf180, IHP).
+- **CLI**: `dobby run project.dobby build` uses the same engine as the GUI, so it works in CI.
 
 ![Waveform viewer](docs/waveform.png)
 ![Schematic viewer](docs/schematic.png)
 
-## Supported devices
+## Devices
 
-| Flow | Families |
-|---|---|
-| **Full open flow** (synth → P&R → bitstream → program) | Lattice **iCE40** (LP/HX/UltraPlus), Lattice **ECP5** / ECP5-5G, Lattice **Nexus** (CrossLink-NX, Certus-NX), **Gowin** GW1N/GW1NR/GW1NS/GW1NZ/GW2A/GW5A |
-| **Vendor-tool bridge** (needs the vendor tool installed) | AMD/Xilinx 7-series, UltraScale, UltraScale+, Zynq, Zynq UltraScale+, Versal (**Vivado**) · Intel/Altera Cyclone IV/V/10, MAX 10, Arria 10, Stratix 10, Agilex (**Quartus**) · Lattice Certus/CertusPro-NX, Avant (**Radiant**) · Microchip PolarFire, PolarFire SoC, IGLOO2, SmartFusion2 (**Libero**) · Gowin (**Gowin EDA**) |
-| **Synthesis + estimates** | Efinix Trion/Titanium, QuickLogic EOS S3 |
-| **ASIC** | Any liberty library; presets for sky130, gf180mcu, IHP SG13G2 |
+The full open flow (synthesis through programming) works for Lattice iCE40, ECP5 and Nexus,
+and for Gowin.
 
-Any part number can be typed into *Project Settings*; the lists are presets. `dobby devices` prints the catalogue.
+Xilinx 7-series also has an open flow: Dobby writes the bitstream itself from the Project X-Ray
+database. Place & route for it needs [nextpnr-xilinx](https://github.com/openXC7) installed,
+which for now means Linux or WSL.
 
-> **Honest limits.** Bitstream formats for most AMD, Intel and Microchip devices are proprietary,
-> so those parts are built by driving the vendor's own tool, which must be installed and licensed.
-> The power numbers are early-design estimates (±50 %), not signoff. ASIC place & route
-> (OpenROAD) is not yet integrated.
+For Zynq UltraScale+ (tested on a ZCU102), Dobby has its own bitstream reader/writer, frame map
+and CLB database, all worked out by fuzzing. Routing isn't mapped yet, so you can't build a full
+design for it without Vivado.
+
+Every other device (most AMD, Intel, Microchip and the newer Lattice parts) is built by calling
+the vendor's tool in batch mode. That tool has to be installed. `dobby devices` lists everything.
+
+A couple of honest caveats: the power numbers are early estimates (expect ±50%), and ASIC
+place & route isn't integrated yet.
 
 ## Install
 
-| OS | Download from [Releases](../../releases/latest) | |
-|---|---|---|
-| **Windows** | `Dobby-<version>-Setup.exe` | Run it, click *Next* a few times. On the last page keep *download the FPGA toolchain* ticked — Dobby fetches everything it needs from GitHub with a progress bar. |
-| **Linux** | `Dobby-<version>-x86_64.AppImage` | Make it executable (`chmod +x`, or *Properties → Allow executing*) and double-click. On first start Dobby offers to download the toolchain. |
-| **macOS** | `Dobby-<version>-macos-arm64.zip` | Unzip, right-click `Dobby.app` → *Open* (the app is not signed). |
+Grab the latest from [Releases](../../releases/latest):
 
-Portable archives (`windows-x64.zip`, `linux-x64.tar.gz`) are attached too.
+- **Windows:** `Dobby-<version>-Setup.exe`. Leave "download the FPGA toolchain" ticked on the
+  last page and Dobby fetches what it needs (about 600 MB, once).
+- **Linux:** `Dobby-<version>-x86_64.AppImage`. `chmod +x` it and run it. It offers to download
+  the toolchain on first start.
+- **macOS:** `Dobby-<version>-macos-arm64.zip`. It isn't signed, so right-click the app and
+  choose Open the first time.
 
-**From source** (Python ≥ 3.10):
+Or from source, with Python 3.10+:
 
 ```bash
 pip install .
-dobby            # GUI
+dobby                 # opens the GUI
+dobby install-tools   # downloads OSS CAD Suite into ~/.dobby
 ```
 
-**Toolchain:** Dobby needs the open-source EDA tools. Either click
-*Tools → Toolchain Settings → Download open-source toolchain*, or run `dobby install-tools`.
-Both fetch the latest [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build) into
-`~/.dobby/oss-cad-suite`, which is auto-detected. Vendor tools are found in their default
-install locations (`C:/Xilinx`, `/tools/Xilinx`, `C:/intelFPGA`, `C:/lscc`, `C:/Gowin`, …) or any
-directory you add in the same dialog.
+Vendor tools are picked up from their usual install folders. You can add other folders in
+Tools > Toolchain Settings.
 
 ## Quick start
 
-1. **File → New Project**, pick e.g. *ECP5 → 25k → CABGA381* and keep the blinky template.
-2. **F5** simulates and opens the waveform. **F7** synthesizes. **F8** places & routes. **F9** writes the bitstream.
-3. **F10** programs the board (set the board name, e.g. `ulx3s`, in *Project Settings*).
-4. **Power** in the toolbar writes `build/power.rpt` and adds it to the summary.
+1. File > New Project, pick a board (iCEBreaker, ULX3S, Tang Nano 9K...) and keep the blinky template.
+2. F5 simulates and opens the waveform, F7 synthesizes, F8 places and routes, F9 writes the bitstream.
+3. F10 programs the board.
 
-Headless:
+Or without the GUI:
 
 ```bash
-dobby new blinky --family iCE40           # iCEBreaker pin-out
-dobby run blinky/blinky.dobby sim build power
-dobby tools                               # what was found where
+dobby new blinky --board icebreaker
+dobby run blinky/blinky.dobby sim build program
 ```
 
-## Keyboard shortcuts
-
-| Key | Action | Key | Action |
+| Key | | Key | |
 |---|---|---|---|
 | F5 | Simulate | F9 | Bitstream |
 | F6 | Lint | F10 | Program |
-| F7 | Synthesize | Ctrl+B | Build all |
-| F8 | Implement | Ctrl+. | Cancel |
-| Shift+F5 | Post-synthesis sim | F11 | Formal verification |
-| Ctrl+I | IP Catalog | Ctrl+Shift+I | I/O Planner |
+| F7 | Synthesize | Ctrl+B | Build everything |
+| F8 | Place & route | Ctrl+. | Cancel |
+| Shift+F5 | Post-synthesis sim | F11 | Formal |
 
-Waveform: Ctrl+wheel zoom, Shift+wheel pan, click for cursor, ←/→ jump between edges, F fit, Del remove.
+In the waveform and schematic views, Ctrl+wheel (or Ctrl + / Ctrl -) zooms.
 
-## Architecture
+## Code layout
 
-```
-dobby/
-  core/            # no Qt dependency; used by the GUI, the CLI and the tests
-    project.py     # .dobby model + templates
-    devices.py     # family / part database, power coefficients
-    flow.py        # step -> tool invocations, Runner (streamed, cancellable)
-    tools.py       # tool discovery + OSS CAD Suite installer
-    vcd.py         # streaming VCD parser
-    reports.py     # Yosys stat / nextpnr report parsing
-    power.py       # activity-based power model
-    vendor.py      # Vivado / Quartus / Radiant / Gowin / Libero batch scripts
-    ip.py          # IP catalog + clocking wizard
-    io_plan.py     # I/O planner constraint writers/readers
-  gui/             # PySide6 (Qt 6) front end
-tests/             # unit + end-to-end tests with the real toolchain
-```
-
-## Development
+`dobby/core` has no Qt in it. It's the project model, the device list, the flow runner, the
+report parsers and the power model, and both the GUI and the CLI sit on top of it.
+`dobby/gui` is the PySide6 front end. `dobby/bitstream` is the Xilinx bitstream code, and
+`fuzzers/` has the scripts that built its databases.
 
 ```bash
 pip install -e .[dev]
-python -m pytest -q          # tool-dependent tests skip when a tool is missing
-python tools/screenshots.py docs
+python -m pytest -q   # tests that need a missing tool are skipped
 ```
-
-## Author
-
-Made by **Dhruv Rohilla**.
 
 ## License
 
-MIT. Dobby calls the external tools as separate programs; each keeps its own license.
+MIT. The external tools Dobby runs keep their own licenses.
+
+Made by Dhruv Rohilla.

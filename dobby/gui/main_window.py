@@ -731,8 +731,10 @@ class MainWindow(QMainWindow):
         p = self.project
         self.setWindowTitle(f"Dobby {__version__}" + (f" — {p.name} [{p.path}]" if p else ""))
         self.src.clear()
-        for d in (self.d_nav, self.d_src, self.d_log, self.d_msg):
-            d.setVisible(bool(p))
+        if bool(p) != getattr(self, "_docks_for_project", None):  # only on open/close, so docks the user hid stay hidden
+            self._docks_for_project = bool(p)
+            for d in (self.d_nav, self.d_src, self.d_log, self.d_msg):
+                d.setVisible(bool(p))
         if not p:
             self.st_label.setText("No project open")
             self.start.refresh(self._recent(), bool(tools.find("yosys")))
@@ -760,6 +762,8 @@ class MainWindow(QMainWindow):
         self.summary.setHtml(summary_html(p))
 
     def _open_recent(self, path):
+        if self.project and str(self.project.path) == path:  # click + activate both fire on a double-click
+            return
         if Path(path).exists():
             self.open_project(path)
         elif QMessageBox.question(self, "Missing project", f"{path} no longer exists. Remove it from the list?") \

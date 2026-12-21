@@ -5,7 +5,7 @@ accelerator. It multiplies an *N×K* matrix by a *K×N* one at **64 multiply-acc
 then requantizes the int32 results for the next layer (bias, arithmetic shift, ReLU, saturate to
 int8). A CPU drives it through a handful of memory-mapped registers.
 
-It is the accelerator half of [Goblin](https://github.com/dhrizzy/Goblin), where the
+It is the accelerator half of [Hedwig](https://github.com/dhrizzy/Hedwig), where the
 [BZBZ](https://github.com/dhrizzy/BZBZ) RISC-V core uses it to run a matrix multiply **451× faster**
 than doing the same work in software.
 

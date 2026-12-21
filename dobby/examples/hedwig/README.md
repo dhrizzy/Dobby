@@ -1,4 +1,4 @@
-# Goblin
+# Hedwig
 
 A small RISC-V system-on-chip with a neural-network accelerator on the side.
 **[BZBZ](https://github.com/dhrizzy/BZBZ)** (a 5-stage RV32IM CPU) and **[Clanker](https://github.com/dhrizzy/Clanker)**
@@ -9,7 +9,7 @@ The demo firmware multiplies an 8×64 matrix by a 64×8 one twice, once on Clank
 the CPU, checks that all 64 results agree and reports what each took:
 
 ```
-Goblin SoC: BZBZ RV32IM + Clanker 8x8 NPU
+Hedwig SoC: BZBZ RV32IM + Clanker 8x8 NPU
 8x64 * 64x8 int8 matrix multiply
   Clanker : 103 cycles
   CPU     : 46552 cycles
@@ -43,7 +43,7 @@ CPU relies on, so there is no handshake and no wait-state logic anywhere in the 
 
 ## How the demo works
 
-[`sw/goblin.S`](sw/goblin.S) is plain RV32IM assembly, assembled with BZBZ's own assembler:
+[`sw/hedwig.S`](sw/hedwig.S) is plain RV32IM assembly, assembled with BZBZ's own assembler:
 
 1. fill A (row-major) and B (column-major) with pseudo-random int8 from an LCG
 2. copy them into Clanker's operand banks, four elements per store
@@ -57,11 +57,11 @@ CPU relies on, so there is no handshake and no wait-state logic anywhere in the 
 python tests/run_tests.py      # assemble the firmware, boot the SoC, check the UART output
 ```
 
-Goblin is a [Dobby](https://github.com/dhrizzy/Dobby) project. Open `goblin.dobby` to simulate
+Hedwig is a [Dobby](https://github.com/dhrizzy/Dobby) project. Open `hedwig.dobby` to simulate
 it and watch the bus in the waveform viewer, or build and program the board:
 
 ```bash
-dobby run goblin.dobby synth pnr bitstream program
+dobby run hedwig.dobby synth pnr bitstream program
 ```
 
 Then open a terminal on the ULX3S serial port at 115200 baud and press the reset button.
@@ -69,11 +69,11 @@ Then open a terminal on the ULX3S serial port at 115200 baud and press the reset
 ## Layout
 
 ```
-rtl/          goblin_soc.v (bus, decode, peripherals), goblin_top.v (ULX3S wrapper)
+rtl/          hedwig_soc.v (bus, decode, peripherals), hedwig_top.v (ULX3S wrapper)
 ip/bzbz/      the CPU, from BZBZ
 ip/clanker/   the accelerator, from Clanker
-sw/           goblin.S firmware, assembler, reference ISS
-sim/          tb_goblin.v - boots the firmware and decodes the UART line
+sw/           hedwig.S firmware, assembler, reference ISS
+sim/          tb_hedwig.v - boots the firmware and decodes the UART line
 ```
 
 ## License

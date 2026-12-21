@@ -107,7 +107,7 @@ def test_examples_install_and_load(tmp_path):
         assert p.sources and all(p.abs(s).exists() for s in p.sources + p.testbenches + p.constraints)
 
 
-@pytest.mark.parametrize("key", ["bzbz", "goblin", "clanker"])
+@pytest.mark.parametrize("key", ["bzbz", "hedwig", "clanker"])
 def test_examples_simulate(tmp_path, key):
     if not flow.tools.find("iverilog"):
         pytest.skip("iverilog missing")
@@ -116,4 +116,36 @@ def test_examples_simulate(tmp_path, key):
     assert flow.Runner(p, log.append).run(["sim"]), "\n".join(log[-20:])
     assert flow.vcd_path(p).exists()
     text = "\n".join(log)
-    assert {"bzbz": "Hello from BZBZ", "goblin": "all 64 results match", "clanker": "PASS"}[key] in text
+    assert {"bzbz": "Hello from BZBZ", "hedwig": "all 64 results match", "clanker": "PASS"}[key] in text
+
+
+def test_toolchain_install_swaps_in_atomically(tmp_path, monkeypatch):
+    import io
+    import json as _json
+    import tarfile
+    import urllib.request
+    from dobby.core import tools
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as t:
+        data = b"#!/bin/sh\n"
+        info = tarfile.TarInfo("oss-cad-suite/bin/yosys")
+        info.size = len(data)
+        t.addfile(info, io.BytesIO(data))
+    tgz = buf.getvalue()
+    name = tools.suite_asset_name() + "-test.tgz"
+    rel = {"tag_name": "t", "assets": [{"name": name, "size": len(tgz), "browser_download_url": "x"}]}
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            self.close()
+
+    monkeypatch.setattr(urllib.request, "urlopen",
+                        lambda req, timeout=0: Resp(tgz if req == "x" else _json.dumps(rel).encode()))
+    old = tmp_path / "oss-cad-suite"
+    (old / "stale").mkdir(parents=True)
+    out = tools.install_oss_cad_suite(log=lambda m: None, dest=tmp_path)
+    assert (out / "bin" / "yosys").exists() and not (out / "stale").exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["oss-cad-suite"]  # no .partial, no .tgz left behind

@@ -1,10 +1,10 @@
 `timescale 1ns / 1ps
 `default_nettype none
 
-// Boots the Goblin SoC on its firmware and decodes what comes out of the UART pin,
+// Boots the Hedwig SoC on its firmware and decodes what comes out of the UART pin,
 // exactly as a terminal on the other end of the cable would.
 //
-//   +prog=<file.hex>  firmware image (default sw/goblin.hex)
+//   +prog=<file.hex>  firmware image (default sw/hedwig.hex)
 module tb;
     localparam CLK_HZ = 25_000_000;
     localparam BAUD   = 3_125_000;    // fast UART so the simulation doesn't crawl
@@ -16,7 +16,7 @@ module tb;
     wire [7:0] led;
     wire       tx, halted, trap;
 
-    goblin_soc #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .PROGRAM("")) soc (
+    hedwig_soc #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .PROGRAM("")) soc (
         .clk(clk), .rst(rst), .led(led), .uart_tx(tx), .halted(halted), .trap(trap)
     );
 
@@ -46,7 +46,7 @@ module tb;
             $dumpvars(1, soc.cpu);
             $dumpvars(1, soc.npu);
         end
-        if (!$value$plusargs("prog=%s", prog)) prog = "sw/goblin.hex";
+        if (!$value$plusargs("prog=%s", prog)) prog = "sw/hedwig.hex";
         $readmemh(prog, soc.ram.mem);
         repeat (4) @(posedge clk);
         rst = 1'b0;
