@@ -140,7 +140,7 @@ module dobby_la #(
                 if (filled < PRE) filled <= filled + 1'b1;
                 if (hit) begin
                     state <= 2'd1;
-                    left  <= DEPTH - PRE - 2;   // the trigger sample plus this many more
+                    left  <= DEPTH - PRE - 1;   // samples to take after the trigger sample
                 end
             end
             2'd1: if (left == 0) state <= 2'd2; else left <= left - 1'b1;
