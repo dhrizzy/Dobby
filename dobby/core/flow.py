@@ -260,25 +260,37 @@ ASIC_PDKS = {"sky130_fd_sc_hd": ("sky130A", "sky130_fd_sc_hd"),
              "ihp-sg13g2": ("ihp-sg13g2", "sg13g2_stdcell")}
 
 
+LIBRELANE_IMAGE = "ghcr.io/librelane/librelane:3.0.19"
+
+
 def _asic_pnr_plan(proj):
-    """RTL to GDS with LibreLane (OpenROAD, Magic, KLayout, Netgen). Runs natively when OpenROAD is
-    installed, otherwise in LibreLane's Docker image."""
+    """RTL to GDS with LibreLane (OpenROAD, Magic, KLayout, Netgen). Runs natively when LibreLane and
+    OpenROAD are installed, otherwise in LibreLane's Docker image; the PDK is fetched on first use."""
     import json
     if proj.part not in ASIC_PDKS:
         raise FlowError(f"no place & route for '{proj.part}': pick a PDK preset ({', '.join(ASIC_PDKS)})")
-    ll = tools.find("librelane")
-    if not ll:
-        raise FlowError("ASIC place & route needs LibreLane (pip install librelane) and either OpenROAD or "
-                        "Docker; on Windows run Dobby in WSL")
+    ll, docker = tools.find("librelane"), tools.find("docker")
+    native = bool(ll and tools.find("openroad"))
+    if not native and not docker:
+        raise FlowError("ASIC place & route needs Docker (for LibreLane's image) or a native LibreLane with "
+                        "OpenROAD; on Windows, run Dobby inside WSL")
     pdk, scl = ASIC_PDKS[proj.part]
     work = proj.build / "asic"
     work.mkdir(parents=True, exist_ok=True)
     cfg = {"DESIGN_NAME": proj.top, "VERILOG_FILES": [str(proj.abs(f)) for f in _hdl(proj, proj.sources, {".v", ".sv"})],
            "CLOCK_PORT": proj.clock_port, "CLOCK_PERIOD": round(1000 / proj.freq_mhz, 3)}
     (work / "config.json").write_text(json.dumps(cfg, indent=2))
-    native = tools.find("openroad") is not None
-    argv = [ll, *([] if native else ["--dockerized"]), "--pdk", pdk, "--scl", scl, "--run-tag", "dobby",
-            "--overwrite", "build/asic/config.json"]
+    flow_args = ["--pdk", pdk, "--scl", scl, "--run-tag", "dobby", "--overwrite", "build/asic/config.json"]
+    if native:
+        argv = [ll, *flow_args]
+    else:
+        # not LibreLane's --dockerized: that asks Docker for a terminal, and Dobby runs tools through pipes
+        pdk_root = Path.home() / ".dobby" / "pdk"
+        pdk_root.mkdir(parents=True, exist_ok=True)
+        user = [] if os.name == "nt" else ["-u", f"{os.getuid()}:{os.getgid()}"]
+        d = str(proj.dir.resolve())
+        argv = [docker, "run", "--rm", *user, "-e", "HOME=/tmp", "-v", f"{d}:{d}", "-w", d,
+                "-v", f"{pdk_root}:/pdk", LIBRELANE_IMAGE, "librelane", "--pdk-root", "/pdk", *flow_args]
 
     def report(log):
         final = work / "runs" / "dobby" / "final"
@@ -291,8 +303,9 @@ def _asic_pnr_plan(proj):
         except (OSError, ValueError):
             return
         for key, label in (("design__instance__count", "cells"), ("design__die__bbox", "die (um)"),
-                           ("timing__setup__ws", "setup slack (ns)"), ("route__drc_errors", "DRC errors"),
-                           ("magic__drc_error__count", "Magic DRC errors"), ("design__lvs_error__count", "LVS errors")):
+                           ("timing__setup__ws", "setup slack (ns)"), ("route__drc_errors", "routing DRC"),
+                           ("magic__drc_error__count", "Magic DRC"), ("klayout__drc_error__count", "KLayout DRC"),
+                           ("design__lvs_error__count", "LVS errors")):
             if key in m:
                 log(f"  {label:<18} {m[key]}")
     return [argv, report]

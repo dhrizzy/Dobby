@@ -188,9 +188,13 @@ def test_xilinx_data_install_checks_and_unpacks(tmp_path, monkeypatch):
 def test_asic_pnr_plan_uses_librelane(tmp_path, monkeypatch):
     from dobby.core import flow, tools
     p = project.create(tmp_path / "a", "a", "ASIC", "sky130_fd_sc_hd")
-    monkeypatch.setattr(tools, "find", lambda n: f"/usr/bin/{n}" if n == "librelane" else None)
+    monkeypatch.setattr(tools, "find", lambda n: f"/usr/bin/{n}" if n == "docker" else None)
     argv, report = flow.plan(p, "pnr")
-    assert argv[:4] == ["/usr/bin/librelane", "--dockerized", "--pdk", "sky130A"] and "--scl" in argv
+    assert argv[:3] == ["/usr/bin/docker", "run", "--rm"] and flow.LIBRELANE_IMAGE in argv
+    assert argv[argv.index("--pdk") + 1] == "sky130A" and "--scl" in argv
+    monkeypatch.setattr(tools, "find", lambda n: f"/usr/bin/{n}" if n in ("librelane", "openroad") else None)
+    argv, _ = flow.plan(p, "pnr")
+    assert argv[:3] == ["/usr/bin/librelane", "--pdk", "sky130A"]
     cfg = (p.build / "asic" / "config.json").read_text()
     assert '"DESIGN_NAME": "top"' in cfg and '"CLOCK_PORT": "clk"' in cfg
     p.part = "generic-cmos"
