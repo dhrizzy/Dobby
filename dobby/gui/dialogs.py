@@ -374,6 +374,106 @@ class ClockingWizardDialog(QDialog):
         self.out.setPlainText(log + f"\n\nWritten to {self.created} and added to the project.")
 
 
+def parse_signals(text):
+    """'state:4, count:8' -> [("state", 4), ("count", 8)] (LSB first); empty -> None."""
+    out = []
+    for part in filter(None, (p.strip() for p in text.split(","))):
+        name, _, width = part.partition(":")
+        out.append((name.strip(), int(width or 1)))
+    return out or None
+
+
+class LogicAnalyserDialog(QDialog):
+    """Add the capture core to the project, or read a capture from the board into the waveform viewer."""
+
+    def __init__(self, proj, parent=None):
+        from PySide6.QtWidgets import QMessageBox, QSpinBox
+        super().__init__(parent)
+        self.proj, self.msg, self.created, self.vcd = proj, QMessageBox, None, None
+        self.setWindowTitle("Logic Analyser")
+        self.setMinimumWidth(620)
+        self.width_, self.depth, self.pre = QSpinBox(), QComboBox(), QSpinBox()
+        self.width_.setRange(1, 32)
+        self.width_.setValue(8)
+        self.depth.addItems([str(1 << n) for n in range(6, 16)])
+        self.depth.setCurrentText("1024")
+        self.pre.setRange(0, 32766)
+        self.pre.setValue(256)
+        self.mask, self.value = QLineEdit("0"), QLineEdit("0")
+        self.baud = QLineEdit("115200")
+        self.signals = QLineEdit(placeholderText="e.g. state:4, count:4  (LSB first; default: one bus)")
+        self.port = QLineEdit(placeholderText="COM3 or /dev/ttyUSB1")
+        self.out = QPlainTextEdit(readOnly=True)
+        self.out.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
+        f = QFormLayout()
+        f.addRow("Probe width (bits)", self.width_)
+        f.addRow("Samples", self.depth)
+        f.addRow("Samples before trigger", self.pre)
+        f.addRow("Trigger mask (hex)", self.mask)
+        f.addRow("Trigger value (hex)", self.value)
+        f.addRow("Baud rate", self.baud)
+        f.addRow("Signal names", self.signals)
+        f.addRow("Serial port", self.port)
+        add = QPushButton("Add core to project")
+        add.clicked.connect(self._add)
+        read = QPushButton("Arm and read capture")
+        read.clicked.connect(self._read)
+        row = QHBoxLayout()
+        row.addWidget(add)
+        row.addWidget(read)
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel("Samples signals into block RAM around a trigger and sends them over the serial port. "
+                             "Same idea as Manta and LiteScope, which do much more.", wordWrap=True))
+        lay.addLayout(f)
+        lay.addLayout(row)
+        lay.addWidget(self.out, 1)
+
+    def _add(self):
+        from ..core import la
+        try:
+            text = la.core_verilog(self.width_.value(), int(self.depth.currentText()), self.pre.value(),
+                                   int(self.mask.text() or "0", 16), int(self.value.text() or "0", 16),
+                                   int(self.proj.freq_mhz * 1e6), int(self.baud.text()))
+            sig = parse_signals(self.signals.text()) or [("probe_bus", self.width_.value())]
+        except ValueError as e:
+            self.msg.warning(self, "Logic Analyser", str(e))
+            return
+        out = self.proj.dir / "ip" / "dobby_la.v"
+        out.parent.mkdir(exist_ok=True)
+        out.write_text(text)
+        self.proj.add_file(out)
+        self.proj.save()
+        self.created = out
+        self.out.setPlainText(f"Written to {out} and added to the project.\n\nInstantiate it in your design and "
+                              f"route la_tx/la_rx to the board's serial pins:\n\n{la_snippet(sig)}")
+
+    def _read(self):
+        from PySide6.QtCore import Qt as _Qt
+        from PySide6.QtWidgets import QApplication
+        from ..core import la
+        if not self.port.text().strip():
+            self.msg.warning(self, "Logic Analyser", "Enter the board's serial port first.")
+            return
+        QApplication.setOverrideCursor(_Qt.WaitCursor)
+        try:
+            width, pre, samples = la.read_serial(self.port.text().strip(), int(self.baud.text()))
+            vcd = la.to_vcd(width, pre, samples, parse_signals(self.signals.text()), 1e9 / (self.proj.freq_mhz * 1e6))
+        except (RuntimeError, ValueError, OSError) as e:
+            self.msg.warning(self, "Logic Analyser", str(e))
+            return
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.proj.build.mkdir(parents=True, exist_ok=True)
+        self.vcd = self.proj.build / "la.vcd"
+        self.vcd.write_text(vcd)
+        self.accept()
+
+
+def la_snippet(signals):
+    from ..core import la
+    return la.instance_snippet(signals)
+
+
 class IOPlannerDialog(QDialog):
     """Pin + IO-standard table for every top-level port bit (ports come from the elaborated netlist)."""
 

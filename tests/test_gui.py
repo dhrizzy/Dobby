@@ -253,3 +253,14 @@ def test_recent_double_click_opens_once(app, tmp_path):
     w._open_recent(str(p.path))  # itemClicked + itemActivated from the same double-click
     assert len(opened) == 1
     w.close()
+
+
+def test_logic_analyser_dialog_adds_core(app, tmp_path):
+    from dobby.gui import dialogs
+    p = project.create(tmp_path / "la", "la", "iCE40")
+    d = dialogs.LogicAnalyserDialog(p)
+    d.signals.setText("state:4, count:4")
+    d._add()
+    assert (p.dir / "ip" / "dobby_la.v").exists() and "ip/dobby_la.v" in p.sources
+    assert "dobby_la #(.WIDTH(8))" in d.out.toPlainText()
+    assert dialogs.parse_signals("a:3, b") == [("a", 3), ("b", 1)]

@@ -238,6 +238,7 @@ class MainWindow(QMainWindow):
         act(m, "Toolchain Settings…", self.tool_settings)
         act(m, "IP Catalog…", self.ip_catalog, "Ctrl+I")
         act(m, "Clocking Wizard…", self.clocking_wizard)
+        act(m, "Logic Analyser…", self.logic_analyser)
         act(m, "I/O Planner…", self.io_planner, "Ctrl+Shift+I")
         act(m, "Device Catalogue", self.device_catalogue)
 
@@ -411,6 +412,15 @@ class MainWindow(QMainWindow):
             if d.created:
                 self.refresh()
                 self.open_any(d.created)
+
+    def logic_analyser(self):
+        if self._need_project():
+            d = dialogs.LogicAnalyserDialog(self.project, self)
+            d.exec()
+            if d.created:
+                self.refresh()
+            if d.vcd:
+                self.open_any(d.vcd)
 
     def device_catalogue(self):
         rows = "".join(f"<tr><td><b>{html.escape(n)}</b></td><td>{html.escape(f['vendor'])}</td>"
