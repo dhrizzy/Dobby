@@ -97,3 +97,35 @@ def test_systemverilog_goes_through_slang(tmp_path):
     log = run(p, "synth")
     assert any("frontend: slang" in line for line in log)
     assert (p.build / "utilization.rpt").exists()
+
+
+COCOTB_TEST = """
+import cocotb
+from cocotb.clock import Clock
+from cocotb.triggers import ClockCycles, RisingEdge
+
+
+@cocotb.test()
+async def led_follows_the_counter(dut):
+    cocotb.start_soon(Clock(dut.clk, 10, unit="ns").start())
+    await ClockCycles(dut.clk, 3)
+    seen = set()
+    for _ in range(64):
+        await RisingEdge(dut.clk)
+        seen.add(int(dut.led.value))
+    assert seen == {0, 1}
+"""
+
+
+@need("iverilog", "vvp")
+def test_cocotb_simulation(tmp_path):
+    pytest.importorskip("cocotb_tools.runner")
+    p = project.create(tmp_path / "cc", "cc", "iCE40")
+    (p.dir / "rtl" / "top.v").write_text(
+        (p.dir / "rtl" / "top.v").read_text().replace("parameter WIDTH = 24", "parameter WIDTH = 4"))
+    (p.dir / "sim" / "test_top.py").write_text(COCOTB_TEST)
+    p.cocotb_test = "sim/test_top.py"
+    p.save()
+    log = run(p, "sim")
+    assert any("cocotb: 1/1 tests passed" in line for line in log)
+    assert (p.build / "sim.vcd").exists()

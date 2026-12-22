@@ -106,6 +106,9 @@ class ProjectSettingsDialog(QDialog):
         self.sim_tool = QComboBox()
         self.sim_tool.addItems(["auto", "iverilog", "verilator", "ghdl"])
         self.sim_tool.setCurrentText(proj.sim_tool)
+        self.cocotb = QLineEdit(proj.cocotb_test, placeholderText="optional, e.g. sim/test_top.py")
+        self.cocotb.setToolTip("A cocotb test file (Python). When set, Simulate runs it against the design top "
+                               "instead of the HDL testbench.")
         self.backend = QComboBox()
         self.backend.addItems(["auto", "open", "vendor"])
         self.backend.setCurrentText(proj.backend)
@@ -128,6 +131,7 @@ class ProjectSettingsDialog(QDialog):
         f.addRow("Top module", self.top)
         f.addRow("Simulation top", self.sim_top)
         f.addRow("Simulator", self.sim_tool)
+        f.addRow("cocotb test", self.cocotb)
         f.addRow("Backend", self.backend)
         f.addRow("Target clock", self.freq)
         f.addRow("Board", self.board)
@@ -148,6 +152,7 @@ class ProjectSettingsDialog(QDialog):
         p.family, p.part, p.package = self.device.values()
         p.top, p.sim_top = self.top.text().strip() or "top", self.sim_top.text().strip() or "tb"
         p.sim_tool, p.backend = self.sim_tool.currentText(), self.backend.currentText()
+        p.cocotb_test = self.cocotb.text().strip()
         p.freq_mhz, p.board, p.liberty = self.freq.value(), self.board.text().strip(), self.liberty.text().strip()
         p.defines = self.defines.text().split()
         p.formal_mode, p.formal_depth = self.formal_mode.currentText(), int(self.formal_depth.value())

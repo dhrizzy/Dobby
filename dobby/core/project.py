@@ -23,6 +23,7 @@ class Project:
     freq_mhz: float = 12.0
     sim_top: str = "tb"
     sim_tool: str = "auto"     # auto | iverilog | verilator | ghdl
+    cocotb_test: str = ""      # Python cocotb test file; when set, "sim" runs it instead of the testbench
     board: str = ""            # openFPGALoader board name, empty = auto-detect cable
     liberty: str = ""          # ASIC: standard-cell .lib
     defines: list = field(default_factory=list)

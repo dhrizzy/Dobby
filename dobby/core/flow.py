@@ -82,6 +82,49 @@ def _cons(proj, *exts):
     return [c for c in proj.constraints if Path(c).suffix.lower() in exts]
 
 
+# Runs in the user's Python (the one with cocotb installed), so it also works from the frozen app.
+COCOTB_SCRIPT = r"""
+import json, shutil, subprocess, sys
+from pathlib import Path
+try:
+    from cocotb_tools.runner import get_results, get_runner
+except ImportError:
+    sys.exit("cocotb is not installed in this Python (pip install cocotb)")
+c = json.loads(sys.argv[1])
+build = Path(c["build_dir"])
+runner = get_runner(c["sim"])
+runner.build(sources=c["sources"], hdl_toplevel=c["top"], includes=c["includes"], build_dir=build,
+             waves=True, timescale=("1ns", "1ps"), always=True)
+results = runner.test(hdl_toplevel=c["top"], test_module=c["module"], test_dir=c["test_dir"],
+                      build_dir=build, waves=True)
+total, failed = get_results(results)
+waves = sorted(build.glob("*.fst")) + sorted(build.glob("*.vcd"))
+if waves and waves[0].suffix == ".fst" and shutil.which("fst2vcd"):
+    subprocess.run(["fst2vcd", "-f", str(waves[0]), "-o", c["vcd"]], check=False)
+elif waves:
+    shutil.copy(waves[0], c["vcd"])
+print(f"cocotb: {total - failed}/{total} tests passed")
+sys.exit(1 if failed or not total else 0)
+"""
+
+
+def _cocotb_plan(proj):
+    import json
+    import sys
+    test = Path(proj.cocotb_test)
+    if not proj.abs(test).exists():
+        raise FlowError(f"cocotb test file {proj.cocotb_test} not found")
+    py = tools.find("python3") or tools.find("python") if getattr(sys, "frozen", False) else sys.executable
+    if not py:
+        raise FlowError("cocotb needs a Python with cocotb installed (pip install cocotb)")
+    proj.build.mkdir(parents=True, exist_ok=True)
+    cfg = {"sim": "verilator" if proj.sim_tool == "verilator" else "icarus", "top": proj.top,
+           "sources": [str(proj.abs(f)) for f in _hdl(proj, proj.sources, {".v", ".sv"})],
+           "includes": [str(proj.abs(d[2:])) for d in _incdirs(proj)], "build_dir": str(proj.build / "cocotb"),
+           "module": test.stem, "test_dir": str(proj.abs(test).parent), "vcd": str(proj.build / "sim.vcd")}
+    return [[py, "-c", COCOTB_SCRIPT, json.dumps(cfg)]]
+
+
 def _sim_plan(proj):
     tbs = proj.testbenches
     files = proj.sources + tbs
@@ -319,6 +362,8 @@ def _lint_plan(proj):
 def plan(proj, step):
     if step == "lint":
         return _lint_plan(proj)
+    if step == "sim" and proj.cocotb_test:
+        return _cocotb_plan(proj)
     if step == "sim":
         if not proj.testbenches:
             raise FlowError("no simulation sources (testbench) in project")
