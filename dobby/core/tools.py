@@ -3,6 +3,7 @@ import glob
 import json
 import os
 import shutil
+import subprocess
 import sys
 from functools import lru_cache
 from pathlib import Path
@@ -79,6 +80,30 @@ def env():
 
 def find(name):
     return shutil.which(name, path=env()["PATH"])
+
+
+@lru_cache(maxsize=None)
+def cocotb_python():
+    """A Python that can import cocotb's runner, or None. OSS CAD Suite's own Python comes first:
+    its cocotb is built against the same libraries as its simulators."""
+    cands = []
+    y = find("yosys")
+    if y:
+        root = Path(y).resolve().parent.parent
+        cands += [root / "py3bin" / "python3", root / "lib" / "python3.exe"]
+    if not getattr(sys, "frozen", False):
+        cands.append(Path(sys.executable))
+    cands += [Path(p) for p in (find("python3"), find("python")) if p]
+    for py in cands:
+        if py.is_file():
+            try:
+                r = subprocess.run([str(py), "-c", "import cocotb_tools.runner"], capture_output=True, timeout=60,
+                                   env=env(), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+            if r.returncode == 0:
+                return str(py)
+    return None
 
 
 def yosys_plugin(name):

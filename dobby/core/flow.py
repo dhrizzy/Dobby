@@ -110,13 +110,12 @@ sys.exit(1 if failed or not total else 0)
 
 def _cocotb_plan(proj):
     import json
-    import sys
     test = Path(proj.cocotb_test)
     if not proj.abs(test).exists():
         raise FlowError(f"cocotb test file {proj.cocotb_test} not found")
-    py = tools.find("python3") or tools.find("python") if getattr(sys, "frozen", False) else sys.executable
+    py = tools.cocotb_python()
     if not py:
-        raise FlowError("cocotb needs a Python with cocotb installed (pip install cocotb)")
+        raise FlowError("no Python with cocotb found: pip install cocotb (OSS CAD Suite on Linux/macOS has it)")
     if "WindowsApps" in py:
         raise FlowError("cocotb cannot use the Microsoft Store build of Python: the simulator is not allowed to "
                         "load its python DLL. Install Python from python.org, then pip install cocotb.")
