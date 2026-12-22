@@ -59,7 +59,8 @@ def _read_script(proj):
         # read_slang takes quotes on its own command line literally, but a -F command file
         # handles them, so paths with spaces go through there
         proj.build.mkdir(parents=True, exist_ok=True)
-        args = [f'"{Path(f).as_posix()}"' for f in v] + [f'-I"{d[2:]}"' for d in _incdirs(proj)]
+        # absolute: slang reads paths in a command file relative to the file itself
+        args = [f'"{proj.abs(f).as_posix()}"' for f in v] + [f'-I"{proj.abs(d[2:]).as_posix()}"' for d in _incdirs(proj)]
         args += [f'-D{d}' for d in proj.defines]
         (proj.build / "slang.f").write_text("\n".join(args) + "\n")
         lines.append("plugin -i slang")
