@@ -119,6 +119,10 @@ module dobby_la #(
     localparam NB = (WIDTH + 7) / 8;
     localparam DIV = CLK_HZ / BAUD;
 
+    reg  [7:0] rx_byte = 0;                // UART receiver output (below)
+    reg        rx_valid = 1'b0;
+    wire       send_done;                  // sender finished (below)
+
     reg [WIDTH-1:0] mem [0:DEPTH-1];
     reg [AW-1:0]    wp = 0, rp = 0;
     reg [AW:0]      left = 0;              // samples still to take after the trigger
@@ -160,7 +164,7 @@ module dobby_la #(
     reg         tx_go = 1'b0;
     reg  [7:0]  tx_byte;
     wire        tx_busy;
-    wire        send_done = !in_hdr && sent == DEPTH && !tx_busy && !tx_go;
+    assign send_done = !in_hdr && sent == DEPTH && !tx_busy && !tx_go;
 
     always @(posedge clk) begin
         tx_go <= 1'b0;
@@ -199,8 +203,7 @@ module dobby_la #(
     // ------------------------------------------------------------ UART receiver, 8N1 (re-arm)
     reg [1:0]  rx_s = 2'b11;
     reg [3:0]  rx_n = 0;
-    reg [7:0]  rx_sh = 0, rx_byte = 0;
-    reg        rx_valid = 1'b0;
+    reg [7:0]  rx_sh = 0;
     reg [$clog2(DIV+1)-1:0] rx_cnt = 0;
     always @(posedge clk) begin
         rx_s <= {{rx_s[0], uart_rx}};
