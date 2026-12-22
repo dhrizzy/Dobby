@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.5.0 - 2026-12-22
+
+- **cocotb:** a project can name a Python cocotb test; Simulate runs it through cocotb's runner and
+  shows the waveform. Dobby uses the first Python that has cocotb, OSS CAD Suite's own first.
+- **Logic analyser:** Tools > Logic Analyser (and `dobby la-core`, `dobby la-read`) adds a capture
+  core to the design, reads a capture over the serial port and opens it as a waveform.
+- **ASIC place & route to GDS** with LibreLane, natively or in its Docker image, with the cell
+  count, slack, DRC and LVS results in the log.
+- **Xilinx 7-series data:** `dobby install-tools --xilinx` fetches the xc7a35t chip database and the
+  Artix-7 Project X-Ray database.
+- Examples: BZBZ passes riscv-formal and riscv-arch-test, has a stall/ack data bus; Hedwig runs
+  MNIST on CPU and Clanker and has a 32 MiB SDRAM controller.
+
 ## 1.4.0 - 2026-12-22
 
 - SystemVerilog: when a project has `.sv` files and the Yosys slang plugin is installed (it ships in

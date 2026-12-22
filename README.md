@@ -40,6 +40,10 @@ Three real designs come with the app and open with one click from the start page
   replace, and click-to-jump on tool errors.
 - **Simulation** with Icarus Verilog, Verilator or GHDL. You get a VCD even if your testbench
   never calls `$dumpfile`. Post-synthesis simulation and formal proofs (SymbiYosys) are there too.
+- **cocotb**: point Project Settings at a Python test file and Simulate runs it through cocotb's
+  runner instead of the HDL testbench; the waveform opens in the viewer as usual.
+- **SystemVerilog** through the slang frontend when the Yosys slang plugin is installed (it ships
+  in OSS CAD Suite), so packages, structs and typed parameters synthesise.
 - **Waveform viewer** that stays fast on big dumps, with bus radix, cursors and edge jumping.
 - **Schematic viewer** for the elaborated and the synthesized design.
 - **Synthesis and place & route** with Yosys and nextpnr: utilization, Fmax per clock and the
@@ -47,8 +51,18 @@ Three real designs come with the app and open with one click from the start page
 - **Bitstream and programming** through icepack / ecppack / prjoxide / gowin_pack and openFPGALoader.
 - **IP catalog** (FIFO, UART, SPI, PWM, block RAM...), a PLL wizard and an I/O planner that
   writes the right constraint format for each family.
+- **Logic analyser** (Tools > Logic Analyser, or `dobby la-core` / `dobby la-read`): Dobby adds a
+  small capture core to your design (trigger, pre-trigger samples, block RAM, its own UART), reads
+  a capture from the board's serial port and opens it in the waveform viewer. The same idea as
+  [Manta](https://github.com/fischermoseley/manta) and
+  [LiteScope](https://github.com/enjoy-digital/litescope), which do a lot more; this one is about
+  having it one click away.
 - **Power estimate** based on toggle rates from your own simulation.
-- **ASIC synthesis** to a standard-cell library (sky130, gf180, IHP).
+- **ASIC** synthesis to a standard-cell library (sky130, gf180, IHP), and place & route to GDS
+  with [LibreLane](https://github.com/librelane/librelane) (OpenROAD, Magic, KLayout, Netgen). It
+  runs in LibreLane's Docker image unless OpenROAD is installed, and reports cell count, slack and
+  the DRC and LVS results. The blinky template on sky130 goes from RTL to a DRC- and LVS-clean GDS
+  in about 45 seconds. Linux or WSL.
 - **CLI**: `dobby run project.dobby build` uses the same engine as the GUI, so it works in CI.
 
 ![Waveform viewer](docs/waveform.png)
@@ -60,12 +74,12 @@ The full open flow (synthesis through programming) works for Lattice iCE40, ECP5
 and for Gowin.
 
 Xilinx 7-series also has an open flow: Dobby writes the bitstream itself from the Project X-Ray
-database. It needs three things the installer does not set up for you:
-
-1. [nextpnr-xilinx](https://github.com/openXC7) on your PATH (it builds on Linux or WSL);
-2. the [Project X-Ray database](https://github.com/f4pga/prjxray-db) in `~/.dobby/prjxray-db`;
-3. a chip database for your part in `~/.dobby/chipdb/<device>.bin`, generated once with
-   nextpnr-xilinx's `bbaexport.py` and `bbasm`.
+database. `dobby install-tools --xilinx` downloads the xc7a35t chip database and the Artix-7
+part of the X-Ray database (checksummed, from this repository's
+[xc7-data release](../../releases/tag/xc7-data-1)). Place & route also needs
+[nextpnr-xilinx](https://github.com/openXC7) itself, which builds on Linux or WSL; the installer
+does not provide it. For other 7-series parts the chip database has to be generated once with
+nextpnr-xilinx's `bbaexport.py` and `bbasm` and put in `~/.dobby/chipdb/<device>.bin`.
 
 If one is missing, place & route stops and says which.
 
@@ -76,8 +90,7 @@ design for it without Vivado.
 Every other device (most AMD, Intel, Microchip and the newer Lattice parts) is built by calling
 the vendor's tool in batch mode. That tool has to be installed. `dobby devices` lists everything.
 
-A couple of honest caveats: the power numbers are early estimates (expect ±50%), and ASIC
-place & route isn't integrated yet.
+One honest caveat: the power numbers are early estimates (expect ±50%).
 
 ## Install
 
