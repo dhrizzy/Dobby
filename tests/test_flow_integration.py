@@ -119,7 +119,10 @@ async def led_follows_the_counter(dut):
 
 @need("iverilog", "vvp")
 def test_cocotb_simulation(tmp_path):
+    import sys
     pytest.importorskip("cocotb_tools.runner")
+    if "WindowsApps" in sys.executable:
+        pytest.skip("the Microsoft Store Python cannot be loaded by the simulator")
     p = project.create(tmp_path / "cc", "cc", "iCE40")
     (p.dir / "rtl" / "top.v").write_text(
         (p.dir / "rtl" / "top.v").read_text().replace("parameter WIDTH = 24", "parameter WIDTH = 4"))

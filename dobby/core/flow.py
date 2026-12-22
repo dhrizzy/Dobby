@@ -117,12 +117,17 @@ def _cocotb_plan(proj):
     py = tools.find("python3") or tools.find("python") if getattr(sys, "frozen", False) else sys.executable
     if not py:
         raise FlowError("cocotb needs a Python with cocotb installed (pip install cocotb)")
+    if "WindowsApps" in py:
+        raise FlowError("cocotb cannot use the Microsoft Store build of Python: the simulator is not allowed to "
+                        "load its python DLL. Install Python from python.org, then pip install cocotb.")
     proj.build.mkdir(parents=True, exist_ok=True)
+    script = proj.build / "cocotb_run.py"
+    script.write_text(COCOTB_SCRIPT)
     cfg = {"sim": "verilator" if proj.sim_tool == "verilator" else "icarus", "top": proj.top,
            "sources": [str(proj.abs(f)) for f in _hdl(proj, proj.sources, {".v", ".sv"})],
            "includes": [str(proj.abs(d[2:])) for d in _incdirs(proj)], "build_dir": str(proj.build / "cocotb"),
            "module": test.stem, "test_dir": str(proj.abs(test).parent), "vcd": str(proj.build / "sim.vcd")}
-    return [[py, "-c", COCOTB_SCRIPT, json.dumps(cfg)]]
+    return [[py, "build/cocotb_run.py", json.dumps(cfg)]]
 
 
 def _sim_plan(proj):
