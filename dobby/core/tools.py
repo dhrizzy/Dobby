@@ -106,6 +106,51 @@ def cocotb_python():
     return None
 
 
+XC7_DATA = "https://github.com/dhrizzy/Dobby/releases/download/xc7-data-1/"
+XC7_FILES = {  # name: sha256
+    "chipdb-xc7a35t.bin.xz": "e9b8fbac639cf9af387000ca036bf6943f0114ba63003cc01600765a421934d8",
+    "prjxray-db-artix7.tar.xz": "b406bdfd431f8f3904bb3ef3eee932e0f7ca694d3b204cb3c9962895f0c5e13a",
+}
+
+
+def install_xilinx_data(log=print, dest=Path.home() / ".dobby", base=XC7_DATA):
+    """Download the xc7a35t chip database and the Artix-7 Project X-Ray database into ~/.dobby.
+    nextpnr-xilinx itself still has to be installed (openXC7)."""
+    import hashlib
+    import lzma
+    import tarfile
+    import urllib.request
+    dest.mkdir(parents=True, exist_ok=True)
+    blobs = {}
+    for name, sha in XC7_FILES.items():
+        log(f"Downloading {name} …")
+        with urllib.request.urlopen(base + name, timeout=60) as r:
+            data = r.read()
+        if hashlib.sha256(data).hexdigest() != sha:
+            raise RuntimeError(f"{name}: checksum mismatch, not installing it")
+        blobs[name] = data
+    (dest / "chipdb").mkdir(exist_ok=True)
+    tmp = dest / "chipdb" / "xc7a35t.bin.partial"
+    tmp.write_bytes(lzma.decompress(blobs["chipdb-xc7a35t.bin.xz"]))
+    tmp.replace(dest / "chipdb" / "xc7a35t.bin")
+    partial = dest / "prjxray-db.partial"
+    shutil.rmtree(partial, ignore_errors=True)
+    import io
+    try:
+        with tarfile.open(fileobj=io.BytesIO(blobs["prjxray-db-artix7.tar.xz"]), mode="r:xz") as t:
+            if hasattr(tarfile, "data_filter"):
+                t.extractall(partial, filter="data")
+            else:
+                t.extractall(partial)
+        shutil.rmtree(dest / "prjxray-db", ignore_errors=True)
+        (partial / "prjxray-db").rename(dest / "prjxray-db")
+    finally:
+        shutil.rmtree(partial, ignore_errors=True)
+    log(f"Installed chipdb/xc7a35t.bin and prjxray-db (Artix-7) into {dest}")
+    if not find("nextpnr-xilinx"):
+        log("nextpnr-xilinx is still needed for place & route: see https://github.com/openXC7 (Linux or WSL)")
+
+
 def yosys_plugin(name):
     """Path of a Yosys plugin shipped next to the yosys binary (OSS CAD Suite layout), or None."""
     y = find("yosys")

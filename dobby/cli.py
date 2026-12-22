@@ -39,7 +39,8 @@ def main(argv=None):
     r.add_argument("steps", nargs="+", choices=[*flow.STEPS, "build"])
     sub.add_parser("tools")
     sub.add_parser("devices")
-    sub.add_parser("install-tools")
+    it = sub.add_parser("install-tools")
+    it.add_argument("--xilinx", action="store_true", help="also fetch the xc7a35t chip database and X-Ray data")
     c = sub.add_parser("la-core")
     c.add_argument("out")
     for opt, d in (("--width", 8), ("--depth", 1024), ("--pre", 256), ("--clk-hz", 25_000_000), ("--baud", 115_200)):
@@ -65,6 +66,8 @@ def main(argv=None):
             print(f"{'OK ' if path else '-- '} {name:<32} {path or 'not found'}")
     elif a.cmd == "install-tools":
         tools.install_oss_cad_suite()
+        if a.xilinx:
+            tools.install_xilinx_data()
     elif a.cmd == "la-core":
         from pathlib import Path
         from .core import la

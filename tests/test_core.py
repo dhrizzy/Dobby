@@ -149,3 +149,37 @@ def test_toolchain_install_swaps_in_atomically(tmp_path, monkeypatch):
     out = tools.install_oss_cad_suite(log=lambda m: None, dest=tmp_path)
     assert (out / "bin" / "yosys").exists() and not (out / "stale").exists()
     assert sorted(p.name for p in tmp_path.iterdir()) == ["oss-cad-suite"]  # no .partial, no .tgz left behind
+
+
+def test_xilinx_data_install_checks_and_unpacks(tmp_path, monkeypatch):
+    import hashlib
+    import io
+    import lzma
+    import tarfile
+    import urllib.request
+    from dobby.core import tools
+    chip = lzma.compress(b"CHIPDB")
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:xz") as t:
+        info = tarfile.TarInfo("prjxray-db/artix7/tilegrid.json")
+        info.size = 2
+        t.addfile(info, io.BytesIO(b"{}"))
+    files = {"chipdb-xc7a35t.bin.xz": chip, "prjxray-db-artix7.tar.xz": buf.getvalue()}
+    monkeypatch.setattr(tools, "XC7_FILES", {k: hashlib.sha256(v).hexdigest() for k, v in files.items()})
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            self.close()
+
+    monkeypatch.setattr(urllib.request, "urlopen", lambda url, timeout=0: Resp(files[url.rsplit("/", 1)[1]]))
+    tools.install_xilinx_data(log=lambda m: None, dest=tmp_path)
+    assert (tmp_path / "chipdb" / "xc7a35t.bin").read_bytes() == b"CHIPDB"
+    assert (tmp_path / "prjxray-db" / "artix7" / "tilegrid.json").exists()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["chipdb", "prjxray-db"]
+    monkeypatch.setattr(tools, "XC7_FILES", {k: "0" * 64 for k in files})
+    import pytest
+    with pytest.raises(RuntimeError, match="checksum"):
+        tools.install_xilinx_data(log=lambda m: None, dest=tmp_path / "x")
