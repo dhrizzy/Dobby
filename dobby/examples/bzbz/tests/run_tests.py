@@ -39,8 +39,9 @@ def build_rtl():
     return out
 
 
-def run_rtl(vvp, hexfile):
-    r = subprocess.run(["vvp", "-n", str(vvp), f"+prog={hexfile}"], capture_output=True, text=True, check=True)
+def run_rtl(vvp, hexfile, waits=False):
+    args = ["vvp", "-n", str(vvp), f"+prog={hexfile}", *(["+waits"] if waits else [])]
+    r = subprocess.run(args, capture_output=True, text=True, check=True)
     # drop simulator chatter (e.g. $readmemh warnings for images shorter than the RAM)
     out = "\n".join(l for l in r.stdout.splitlines() if not l.startswith(("WARNING:", "VCD info")))
     uart = out.split("\nSTATUS")[0] if "\nSTATUS" in out else out.split("STATUS")[0]
@@ -216,6 +217,9 @@ def main():
             continue
         rtl, ref = run_rtl(vvp, hexfile), run_iss(image)
         passed = compare(src.stem, rtl, ref, check_instret=src.stem not in TIMING_DEPENDENT)
+        # again with a slow data bus: random request stalls and late answers must change nothing
+        passed &= compare(src.stem + " (bus waits)", run_rtl(vvp, hexfile, waits=True), ref,
+                          check_instret=src.stem not in TIMING_DEPENDENT)
         ok &= passed
         cpi = rtl["cycles"] / max(1, rtl["instret"])
         print(f"  {'ok  ' if passed else 'FAIL'} {src.stem:<8} {rtl['instret']:>7} instructions  "
@@ -229,7 +233,7 @@ def main():
         image = Assembler().assemble(text)
         hexfile = BUILD / "random.hex"
         hexfile.write_text(to_hex(image))
-        if not compare(f"random #{n}", run_rtl(vvp, hexfile), run_iss(image)):
+        if not compare(f"random #{n}", run_rtl(vvp, hexfile, waits=n % 4 >= 2), run_iss(image)):
             failed += 1
             (BUILD / f"random_fail_{n}.S").write_text(text)
     print(f"  {a.random - failed}/{a.random} random programs match the reference model")

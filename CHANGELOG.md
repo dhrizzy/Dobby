@@ -10,7 +10,7 @@
   count, slack, DRC and LVS results in the log.
 - **Xilinx 7-series data:** `dobby install-tools --xilinx` fetches the xc7a35t chip database and the
   Artix-7 Project X-Ray database.
-- Examples: BZBZ passes riscv-formal and riscv-arch-test, has a stall/ack data bus; Hedwig runs
+- Examples: BZBZ passes riscv-arch-test (47/47), has riscv-formal set up and a stall/ack data bus; Hedwig runs
   MNIST on CPU and Clanker and has a 32 MiB SDRAM controller.
 
 ## 1.4.0 - 2026-12-22

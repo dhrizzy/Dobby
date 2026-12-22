@@ -3,7 +3,7 @@
 BZBZ is a 6-stage pipelined RISC-V CPU (RV32IM with Zicsr and machine-mode traps) written in
 Verilog. It comes with its own assembler, a small instruction-set simulator to check it against,
 a test script that throws random programs at both and compares the results, and a GCC flow that
-runs CoreMark at 2.42 CoreMark/MHz. It runs on a ULX3S board (Lattice ECP5) at 40 MHz and prints
+runs CoreMark at 2.42 CoreMark/MHz. It passes riscv-arch-test (47/47). It runs on a ULX3S board (Lattice ECP5) at 40 MHz and prints
 a greeting over the serial port.
 
 ## The core
@@ -24,13 +24,17 @@ which does nothing but register the word coming out of the data RAM.
   instruction gets to write back.
 - With `mtvec` left at 0 (no handler installed) a trap stops the core instead: `ecall` and
   `ebreak` halt it, anything else halts it and raises `trap`. The test programs end that way.
-- Instruction and data memory both have a one-cycle read latency, so they map straight onto block RAM.
+- Instruction memory has a one-cycle read latency, so it maps straight onto block RAM. The data
+  port is a pipelined Wishbone-style bus with one request outstanding: a request is taken when
+  `stb && !stall`, and `ack` brings the answer any number of cycles later. While it waits the
+  whole pipeline holds still. A slave that never stalls and answers in the next cycle, like block
+  RAM, costs nothing extra, and a slow one (Hedwig's SDRAM) just takes longer.
 
 ## Numbers
 
-On the ECP5-25F with Yosys and nextpnr the board build (core, RAM, UART, timer) uses 4,578 LUTs
-(18%), 1,199 flip-flops, 32 block RAMs (32 KiB) and 4 DSP multipliers, and closes timing at
-43.5 MHz. The board runs it at 40 MHz from the ECP5 PLL.
+On the ECP5-25F with Yosys and nextpnr the board build (core, RAM, UART, timer) uses 4,721 LUTs
+(19%), 1,236 flip-flops, 32 block RAMs (32 KiB) and 4 DSP multipliers, and closes timing at
+43.4 MHz. The board runs it at 40 MHz from the ECP5 PLL.
 
 MEM2 is a trade. Without it, the longest path ran from the block RAM's output (5.8 ns
 clock-to-out, since the RAM's own output register isn't used) through the load alignment and
@@ -61,7 +65,9 @@ things pipelines usually get wrong: chains of dependent instructions, loads foll
 multiplies and divides mixed in, and branches and jumps. Half the random programs also install a
 trap handler and sprinkle in misaligned accesses, illegal instructions, `ebreak`, jumps to
 misaligned targets and CSR reads and writes; the handler folds `mcause`, `mtval` and `mepc` into
-registers, so the comparison checks every trap too. 2,000 random programs pass over two seeds.
+registers, so the comparison checks every trap too. A quarter of the runs also put random wait
+states on the data bus (requests stalled, answers held back), and every directed program runs
+once with them as well: the results must not change. 2,000 random programs pass over two seeds.
 
 `irq.S` is compared on registers and memory but not on instruction count: the RTL's timer
 counts cycles and the reference model's counts instructions, so the interrupt lands at a
@@ -74,6 +80,39 @@ python tests/run_tests.py --random 1000 --seed 7
 
 You need [Icarus Verilog](https://steveicarus.github.io/iverilog/) on your PATH. The
 [OSS CAD Suite](https://github.com/YosysHQ/oss-cad-suite-build) has it.
+
+## Formal verification
+
+[`formal/`](formal) connects BZBZ to [riscv-formal](https://github.com/YosysHQ/riscv-formal)
+through an RVFI port (compiled in only under `RISCV_FORMAL`). The wrapper leaves every input to
+the solver, including random bus stalls and late answers. `formal/run.sh` fetches riscv-formal
+at a pinned commit and runs the RV32IM instruction checks plus the register, PC, causality,
+uniqueness and illegal-instruction checks with SymbiYosys (all in OSS CAD Suite). Multiply and
+divide are checked with riscv-formal's ALTOPS stand-ins, which leaves the arithmetic to the
+simulation tests and proves the pipeline around it.
+
+```bash
+bash formal/run.sh 8          # Linux or WSL; prints one line per failing check and a total
+```
+
+Status: before the stall/ack bus was added, 51 of the 52 checks passed and the register check
+was still running after two hours. The run on the current core, with random bus waits, has not
+finished yet.
+
+## Compliance tests
+
+[`archtest/`](archtest) runs the official [riscv-arch-test](https://github.com/riscv-non-isa/riscv-arch-test)
+suite (3.9.1) through RISCOF, with the [Sail](https://github.com/riscv/sail-riscv) model as the
+reference: each test is compiled with GCC, run on the RTL, and its signature compared with Sail's.
+All 47 RV32I and M tests pass.
+
+```bash
+bash archtest/run.sh          # needs riscof, sail_riscv_sim, a RISC-V GCC, Icarus Verilog
+```
+
+The suite's `LA()` macro pads with compressed `c.nop`s, which a core without the C extension
+can't execute, so `run.sh` patches that one macro to pad with ordinary nops before running.
+Sail runs the same patched source.
 
 ## Writing programs
 

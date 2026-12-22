@@ -28,14 +28,17 @@ module bzbz_top #(
 
     wire [31:0] imem_addr, imem_rdata, dmem_addr, dmem_wdata, dmem_rdata;
     wire [3:0]  dmem_wstrb;
-    wire        dmem_re, halted, trap, irq_timer;
+    wire        dmem_re, dmem_stb, halted, trap, irq_timer;
+    reg         dmem_ack = 1'b0;            // every slave here answers in the next cycle
+    always @(posedge clk) dmem_ack <= dmem_stb;
     wire [63:0] cycles, instret;
 
     bzbz_core core (
         .clk(clk), .rst(rst),
         .imem_addr(imem_addr), .imem_rdata(imem_rdata),
         .dmem_addr(dmem_addr), .dmem_wdata(dmem_wdata), .dmem_wstrb(dmem_wstrb),
-        .dmem_re(dmem_re), .dmem_rdata(dmem_rdata),
+        .dmem_re(dmem_re), .dmem_stb(dmem_stb), .dmem_stall(1'b0), .dmem_ack(dmem_ack),
+        .dmem_rdata(dmem_rdata),
         .irq_timer(irq_timer), .irq_external(1'b0),     // nothing on the board drives an external IRQ
         .halted(halted), .trap(trap), .cycles(cycles), .instret(instret)
     );
