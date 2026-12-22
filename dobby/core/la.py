@@ -140,7 +140,7 @@ module dobby_la #(
                 if (filled < PRE) filled <= filled + 1'b1;
                 if (hit) begin
                     state <= 2'd1;
-                    left  <= DEPTH - PRE - 1;   // samples to take after the trigger sample
+                    left  <= DEPTH - PRE - 2;   // the trigger sample plus this many more
                 end
             end
             2'd1: if (left == 0) state <= 2'd2; else left <= left - 1'b1;
@@ -170,7 +170,7 @@ module dobby_la #(
         tx_go <= 1'b0;
         cur   <= mem[rp];
         if (state != 2'd2) begin
-            in_hdr <= 1'b1; hi <= 0; sent <= 0; bi <= 0; rp <= wp;
+            in_hdr <= 1'b1; hi <= 0; sent <= 0; bi <= 0; rp <= wp + 1'b1;  // oldest once this write lands
         end else if (!tx_busy && !tx_go && !send_done) begin
             if (in_hdr) begin
                 tx_byte <= hdr[hi]; tx_go <= 1'b1;
