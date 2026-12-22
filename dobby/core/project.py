@@ -26,6 +26,7 @@ class Project:
     cocotb_test: str = ""      # Python cocotb test file; when set, "sim" runs it instead of the testbench
     board: str = ""            # openFPGALoader board name, empty = auto-detect cable
     liberty: str = ""          # ASIC: standard-cell .lib
+    clock_port: str = "clk"    # ASIC place & route: the clock input of the top module
     defines: list = field(default_factory=list)
     formal_mode: str = "prove"  # prove | bmc | cover
     formal_depth: int = 20

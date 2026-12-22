@@ -254,7 +254,53 @@ def _synth_plan(proj):
     return [_ys(proj, "synth.ys", lines)]
 
 
+# ASIC presets -> (LibreLane PDK, standard-cell library)
+ASIC_PDKS = {"sky130_fd_sc_hd": ("sky130A", "sky130_fd_sc_hd"),
+             "gf180mcu_fd_sc_mcu7t5v0": ("gf180mcuD", "gf180mcu_fd_sc_mcu7t5v0"),
+             "ihp-sg13g2": ("ihp-sg13g2", "sg13g2_stdcell")}
+
+
+def _asic_pnr_plan(proj):
+    """RTL to GDS with LibreLane (OpenROAD, Magic, KLayout, Netgen). Runs natively when OpenROAD is
+    installed, otherwise in LibreLane's Docker image."""
+    import json
+    if proj.part not in ASIC_PDKS:
+        raise FlowError(f"no place & route for '{proj.part}': pick a PDK preset ({', '.join(ASIC_PDKS)})")
+    ll = tools.find("librelane")
+    if not ll:
+        raise FlowError("ASIC place & route needs LibreLane (pip install librelane) and either OpenROAD or "
+                        "Docker; on Windows run Dobby in WSL")
+    pdk, scl = ASIC_PDKS[proj.part]
+    work = proj.build / "asic"
+    work.mkdir(parents=True, exist_ok=True)
+    cfg = {"DESIGN_NAME": proj.top, "VERILOG_FILES": [str(proj.abs(f)) for f in _hdl(proj, proj.sources, {".v", ".sv"})],
+           "CLOCK_PORT": proj.clock_port, "CLOCK_PERIOD": round(1000 / proj.freq_mhz, 3)}
+    (work / "config.json").write_text(json.dumps(cfg, indent=2))
+    native = tools.find("openroad") is not None
+    argv = [ll, *([] if native else ["--dockerized"]), "--pdk", pdk, "--scl", scl, "--run-tag", "dobby",
+            "--overwrite", "build/asic/config.json"]
+
+    def report(log):
+        final = work / "runs" / "dobby" / "final"
+        gds = sorted((final / "gds").glob("*.gds")) if final.exists() else []
+        if not gds:
+            raise FlowError("LibreLane finished without a GDS (see the log above)")
+        log(f"GDS: {gds[0]}")
+        try:
+            m = json.loads((final / "metrics.json").read_text())
+        except (OSError, ValueError):
+            return
+        for key, label in (("design__instance__count", "cells"), ("design__die__bbox", "die (um)"),
+                           ("timing__setup__ws", "setup slack (ns)"), ("route__drc_errors", "DRC errors"),
+                           ("magic__drc_error__count", "Magic DRC errors"), ("design__lvs_error__count", "LVS errors")):
+            if key in m:
+                log(f"  {label:<18} {m[key]}")
+    return [argv, report]
+
+
 def _pnr_plan(proj):
+    if proj.family == "ASIC":
+        return _asic_pnr_plan(proj)
     fam = devices.family(proj.family)
     pnr, top, f = fam.get("pnr"), proj.top, f"{proj.freq_mhz:g}"
     if not pnr:

@@ -183,3 +183,17 @@ def test_xilinx_data_install_checks_and_unpacks(tmp_path, monkeypatch):
     import pytest
     with pytest.raises(RuntimeError, match="checksum"):
         tools.install_xilinx_data(log=lambda m: None, dest=tmp_path / "x")
+
+
+def test_asic_pnr_plan_uses_librelane(tmp_path, monkeypatch):
+    from dobby.core import flow, tools
+    p = project.create(tmp_path / "a", "a", "ASIC", "sky130_fd_sc_hd")
+    monkeypatch.setattr(tools, "find", lambda n: f"/usr/bin/{n}" if n == "librelane" else None)
+    argv, report = flow.plan(p, "pnr")
+    assert argv[:4] == ["/usr/bin/librelane", "--dockerized", "--pdk", "sky130A"] and "--scl" in argv
+    cfg = (p.build / "asic" / "config.json").read_text()
+    assert '"DESIGN_NAME": "top"' in cfg and '"CLOCK_PORT": "clk"' in cfg
+    p.part = "generic-cmos"
+    import pytest
+    with pytest.raises(flow.FlowError):
+        flow.plan(p, "pnr")
