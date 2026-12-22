@@ -86,7 +86,7 @@ def test_systemverilog_goes_through_slang(tmp_path):
     from dobby.core import tools
     if not tools.yosys_plugin("slang"):
         pytest.skip("yosys slang plugin not installed")
-    p = project.create(tmp_path / "sv", "sv", "ECP5", template=False)
+    p = project.create(tmp_path / "s v", "sv", "ECP5", template=False)   # a space in the path on purpose
     (p.dir / "rtl").mkdir()
     (p.dir / "rtl" / "traffic.sv").write_text(SV_DESIGN)
     p.sources, p.top = ["rtl/traffic.sv"], "traffic"

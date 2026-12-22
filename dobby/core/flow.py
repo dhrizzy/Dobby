@@ -55,13 +55,16 @@ def _read_script(proj):
     lines = []
     # Yosys's own parser rejects common SystemVerilog (packages, typed declarations, structs);
     # the slang frontend in OSS CAD Suite elaborates it, so use it whenever there is a .sv file.
-    # shortcut: read_slang takes quotes literally, so a path with a space falls back to read_verilog
-    if any(Path(f).suffix.lower() == ".sv" for f in v) and tools.yosys_plugin("slang") and \
-            not any(" " in f for f in v + _incdirs(proj)):
+    if any(Path(f).suffix.lower() == ".sv" for f in v) and tools.yosys_plugin("slang"):
+        # read_slang takes quotes on its own command line literally, but a -F command file
+        # handles them, so paths with spaces go through there
+        proj.build.mkdir(parents=True, exist_ok=True)
+        args = [f'"{Path(f).as_posix()}"' for f in v] + [f'-I"{d[2:]}"' for d in _incdirs(proj)]
+        args += [f'-D{d}' for d in proj.defines]
+        (proj.build / "slang.f").write_text("\n".join(args) + "\n")
         lines.append("plugin -i slang")
         lines.append("log Dobby: SystemVerilog frontend: slang")
-        lines.append(f"read_slang --top {proj.top} {defs} {' '.join(_incdirs(proj))} " +
-                     " ".join(Path(f).as_posix() for f in v))
+        lines.append(f"read_slang --top {proj.top} -F build/slang.f")
     elif v:
         lines.append("log Dobby: Verilog frontend: read_verilog -sv")
         lines.append(f"read_verilog -sv {defs} {' '.join(_incdirs(proj))} " + " ".join(_q(f) for f in v))
