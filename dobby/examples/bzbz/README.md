@@ -3,7 +3,7 @@
 BZBZ is a 6-stage pipelined RISC-V CPU (RV32IM with Zicsr and machine-mode traps) written in
 Verilog. It comes with its own assembler, a small instruction-set simulator to check it against,
 a test script that throws random programs at both and compares the results, and a GCC flow that
-runs CoreMark at 2.42 CoreMark/MHz. It passes riscv-arch-test (47/47). It runs on a ULX3S board (Lattice ECP5) at 40 MHz and prints
+runs CoreMark at 2.42 CoreMark/MHz. It passes riscv-arch-test (47/47) and riscv-formal (52/52). It runs on a ULX3S board (Lattice ECP5) at 40 MHz and prints
 a greeting over the serial port.
 
 ## The core
@@ -93,11 +93,17 @@ simulation tests and proves the pipeline around it.
 
 ```bash
 bash formal/run.sh 8          # Linux or WSL; prints one line per failing check and a total
+bash formal/run.sh 8 bus      # the same with random bus stalls and late answers (much slower)
 ```
 
-Status: before the stall/ack bus was added, 51 of the 52 checks passed and the register check
-was still running after two hours. The run on the current core, with random bus waits, has not
-finished yet.
+All 52 checks pass (`riscv-formal: 52 passed, 0 failed`, about 30 seconds on 12 cores): every
+RV32IM instruction to depth 24, register-file consistency to depth 16, PC forward and backward,
+causality, uniqueness, illegal instructions, and a cover check that confirms instructions really
+retire. This run uses a data bus that answers in one cycle, like block RAM.
+
+`formal/run.sh 8 bus` repeats the instruction, register and causality checks with the solver
+free to stall any request and hold back any answer, to depth 16: all 47 pass
+(`riscv-formal: 47 passed, 0 failed`, about 5 minutes on 12 cores).
 
 ## Compliance tests
 

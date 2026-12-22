@@ -1,6 +1,7 @@
 #!/bin/bash
 # Formal verification of BZBZ with riscv-formal (SymbiYosys + solvers, all in OSS CAD Suite).
-#   bash formal/run.sh [jobs]
+#   bash formal/run.sh [jobs] [bus]
+# "bus" uses checks_bus.cfg: the load/store, register and causality checks with random bus waits.
 # Fetches riscv-formal at a pinned commit into formal/riscv-formal, drops BZBZ in as a core,
 # generates the checks and runs them. Prints one line per check and a pass count at the end.
 set -e
@@ -13,7 +14,8 @@ if [ ! -d "$RF" ]; then
 fi
 CORE=$RF/cores/bzbz
 mkdir -p "$CORE"
-cp "$HERE/checks.cfg" "$HERE/wrapper.sv" "$CORE/"
+cp "$HERE/wrapper.sv" "$CORE/"
+if [ "$2" = bus ]; then cp "$HERE/checks_bus.cfg" "$CORE/checks.cfg"; else cp "$HERE/checks.cfg" "$CORE/"; fi
 cp "$HERE"/../rtl/bzbz_core.v "$HERE"/../rtl/bzbz_decode.v "$HERE"/../rtl/bzbz_alu.v \
    "$HERE"/../rtl/bzbz_regfile.v "$HERE"/../rtl/bzbz_muldiv.v "$HERE"/../rtl/bzbz_defs.vh "$CORE/"
 cd "$CORE"

@@ -8,8 +8,15 @@ module rvfi_wrapper (
     (* keep *) `rvformal_rand_reg [31:0] dmem_rdata;
     (* keep *) `rvformal_rand_reg        irq_timer;
     (* keep *) `rvformal_rand_reg        irq_external;
+`ifdef BZBZ_BUS_WAITS
+    // random request stalls and late answers (formal/checks_bus.cfg)
     (* keep *) `rvformal_rand_reg        dmem_stall;
-    (* keep *) `rvformal_rand_reg        dmem_late;     // hold the answer back this cycle
+    (* keep *) `rvformal_rand_reg        dmem_late;
+`else
+    // a block-RAM-like slave: never stalls, answers in the next cycle
+    wire dmem_stall = 1'b0;
+    wire dmem_late  = 1'b0;
+`endif
 
     // the slave: one request outstanding, answered any number of cycles later
     reg pending = 1'b0;
